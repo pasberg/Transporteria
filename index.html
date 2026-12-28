@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Transporteria</title>
+<meta name="description" content="Bygg vägar och järnvägar, frakta råvaror och få svenska byar att växa.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231f5a9c'/><path d='M9 27 14 5M23 27 18 5M11 20h10M13 12h6' stroke='white' stroke-width='2.6' fill='none'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map" aria-label="Spelkarta"></canvas>
+<header id="top" hidden>
+  <strong class="brand">Transporteria</strong>
+  <button id="money" title="Visa ekonomi"></button>
+  <span id="date"></span>
+  <div class="speed" role="group" aria-label="Spelhastighet">
+    <button data-speed="0" title="Pausa (mellanslag)" aria-label="Pausa">❚❚</button><button data-speed="1">1×</button><button data-speed="3">3×</button><button data-speed="8">8×</button>
+  </div>
+  <button id="menuBtn">Meny</button>
+</header>
+<nav id="tools" hidden aria-label="Verktyg"></nav>
+<div id="hint" role="status" hidden></div>
+<aside id="panel" hidden></aside>
+<canvas id="mini" hidden aria-label="Översiktskarta"></canvas>
+<div id="toasts" aria-live="polite"></div>
+<dialog id="dlg"></dialog>
+<noscript>Transporteria behöver JavaScript.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
