@@ -29,6 +29,7 @@ const TOOLS = [
   ['stRoad', 'Hållplats', '<path d="M6 21V9M4 4h12v6H4zM19 21v-9M16 12h5"/>', 'Placera på en väg eller intill en, nära det du vill hämta eller leverera.'],
   ['stRail', 'Station', '<path d="M3 11 12 4l9 7M5 10v7h14v-7M3 20h18M10 17v-4h4v4"/>', 'Placera på spåret eller intill det, nära det du vill hämta eller leverera.'],
   ['raze', 'Riv', '<path d="M4 20h16M7 20 6 9l5-5 7 4-1 12M9 11l3 3M14 9l-3 6"/>', 'Klicka eller dra över väg, spår och hållplatser som ska bort.'],
+  ['level', 'Plana mark', '<path d="M3 19h18M3 14h18M7 10V4M5 6l2-2 2 2M17 4v6M15 8l2 2 2-2"/>', 'Dra över ytan som ska bli plan. Den får samma höjd som rutan där du börjar. Klicka två gånger på samma ruta för att plana bara den.'],
   null,
   ['buy', 'Köp fordon', '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/>'],
   ['fleet', 'Mina fordon', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
@@ -39,7 +40,7 @@ $('#tools').onclick = e => {
   const t = e.target.closest('button')?.dataset.tool; if (!t) return;
   if (t === 'buy') startBuy(); else if (t === 'fleet' || t === 'guide') show({ type: t }); else setTool(t === tool ? 'look' : t);
 };
-const railTool = t => t === 'road' || t === 'rail' || t === 'siding';
+const railTool = t => t === 'road' || t === 'rail' || t === 'siding' || t === 'level';
 const kindOf = t => (t === 'road' || t === 'stRoad' || t === 'tunRoad' ? 'road' : 'rail');
 function setTool(t) {
   tool = t; anchor = -1; ui.preview = null; ui.radius = null; ui.bad = false;
@@ -60,9 +61,9 @@ function updateHover() {
   ui.hover = tool === 'look' ? -1 : hover; ui.anchor = anchor; ui.preview = null; ui.bad = false;
   ui.tunnels = tool.startsWith('tun') || tool === 'raze'; ui.radius = null; ui.pickKind = tool === 'pick' ? buy?.kind : null;
   if (tool === 'look' || hover < 0) { selRadius(); return; }
-  if (railTool(tool) && anchor >= 0 && hover !== anchor) {
-    const p = tool === 'siding' ? sim.planSiding(S, anchor, hover) : sim.planBuild(S, tool, anchor, hover);
-    if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money }; hint(`${p.tiles.length} rutor, ${kr(p.cost)}${p.wagons ? `. Rymmer tåg med upp till ${p.wagons} ${p.wagons > 1 ? 'vagnar' : 'vagn'}` : ''}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); }
+  if (railTool(tool) && anchor >= 0 && (hover !== anchor || tool === 'level')) {
+    const p = tool === 'level' ? sim.planLevel(S, anchor, hover) : tool === 'siding' ? sim.planSiding(S, anchor, hover) : sim.planBuild(S, tool, anchor, hover);
+    if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money, top: tool === 'level' }; hint(`${p.tiles.length} rutor, ${kr(p.cost)}${p.wagons ? `. Rymmer tåg med upp till ${p.wagons} ${p.wagons > 1 ? 'vagnar' : 'vagn'}` : ''}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); }
     else { ui.bad = true; hint(p.msg, true); }
   } else if (tool.startsWith('tun')) {
     const p = sim.planTunnel(S, kindOf(tool), hover); ui.bad = !p.ok;
@@ -107,8 +108,8 @@ const up = e => {
   if (d.pan) { if (!d.moved && d.button === 0) click(hover, d.x, d.y); return; }
   if (railTool(tool)) {
     if (hover === anchor && d.had < 0) return; // första klicket: vänta på målet
-    if (hover === anchor || hover < 0) { anchor = -1; return updateHover(); }
-    tell(tool === 'siding' ? sim.buildSiding(S, anchor, hover) : sim.build(S, tool, anchor, hover)); const end = hover; anchor = -1; updateHover(); if (d.had >= 0 && tool !== 'siding') { anchor = end; ui.anchor = end; } refresh();
+    if ((hover === anchor && tool !== 'level') || hover < 0) { anchor = -1; return updateHover(); }
+    tell(tool === 'level' ? sim.levelLand(S, anchor, hover) : tool === 'siding' ? sim.buildSiding(S, anchor, hover) : sim.build(S, tool, anchor, hover)); const end = hover; anchor = -1; updateHover(); if (d.had >= 0 && tool !== 'siding' && tool !== 'level') { anchor = end; ui.anchor = end; } refresh();
   }
 };
 map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
@@ -136,6 +137,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (anchor >= 0) { anchor = -1; updateHover(); } else if (tool !== 'look') { cancelBuy(); setTool('look'); } else show(null); return; }
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return setSpeed(speed ? 0 : lastSpeed); }
   const n = '1234567890'.indexOf(e.key); if (n >= 0 && !e.metaKey && !e.ctrlKey) return setTool(TOOLS[n][0]);
+  if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) return setTool('level');
   if (!e.metaKey && !e.ctrlKey) keys.add(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); keys.delete(e.key.toLowerCase()); });
@@ -208,7 +210,7 @@ const V = {
     <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
     <h3>Omlastning</h3><p>Välj Omlasta vid ett stopp när du köper fordon. Godset lagras där tills ett annat fordon hämtar det, även från en station högst tre rutor bort. Betalningen kommer när godset når mottagaren.</p>
     <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa.</p>
-    <p>Livsmedel, bränsle och varor säljs till byarna. Passagerare och post kan åka inom en by eller mellan byar.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, mellanslag pausar och Esc avbryter.</p>`;
+    <p>Livsmedel, bränsle och varor säljs till byarna. Passagerare och post kan åka inom en by eller mellan byar.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark, mellanslag pausar och Esc avbryter.</p>`;
   },
   buy() {
     const b = buy, e = b.edit, m = sim.modelOf(b.model), wag = b.kind === 'rail', use = useful(); let h = `<h2>${e ? 'Ändra rutt' : 'Köp fordon'}</h2>`;

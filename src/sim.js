@@ -153,6 +153,42 @@ export function buildSiding(S, a, b) {
   return p;
 }
 
+// --- Plana mark ---
+export const LEVEL_MAX = 24;
+/** Planar rektangeln mellan a och b till höjden vid a. Marken utanför följer med så att inget steg blir högre än en nivå. */
+export function planLevel(S, a, b) {
+  const n = S.size, m = n + 1, { base, slope } = shapeOf(S), x = i => i % n, y = i => i / n | 0;
+  const x0 = Math.min(x(a), x(b)), x1 = Math.max(x(a), x(b)), y0 = Math.min(y(a), y(b)), y1 = Math.max(y(a), y(b));
+  if (x1 - x0 >= LEVEL_MAX || y1 - y0 >= LEVEL_MAX) return fail(`Dra över högst ${LEVEL_MAX} × ${LEVEL_MAX} rutor.`);
+  const tiles = []; for (let v = y0; v <= y1; v++) for (let u = x0; u <= x1; u++) tiles.push(v * n + u);
+  if (tiles.some(i => S.terrain[i] === WATER)) return fail('Vatten kan inte planas ut.');
+  const up = [1, 2, 4, 8].filter(k => slope[a] & k).length, goal = base[a] + (up > 2 ? 1 : 0);
+  const hgt = Uint8Array.from(S.hgt), moved = []; let steps = 0;
+  for (let v = 0; v < m; v++) for (let u = 0; u < m; u++) {
+    const far = Math.max(x0 - u, u - x1 - 1, y0 - v, v - y1 - 1, 0), k = v * m + u, h = Math.max(goal - far, Math.min(goal + far, hgt[k]));
+    if (h !== hgt[k]) { steps += Math.abs(h - hgt[k]); hgt[k] = h; moved.push(k); }
+  }
+  const st = new Set(S.stations.map(s => s.i));
+  for (const k of moved) for (const [p, q] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+    const u = k % m + p, v = (k / m | 0) + q; if (u < 0 || v < 0 || u >= n || v >= n) continue;
+    const i = v * n + u;
+    if (S.occ[i]) return fail(S.occ[i] === 1 ? 'Ett hus står i vägen.' : 'En industri står i vägen.');
+    if (S.road[i] || S.rail[i] || S.portal[i] || st.has(i)) return fail('En väg, ett spår eller en hållplats ligger i vägen, eller för nära kanten.');
+    if (S.tun[i] && hgt[k] < S.hgt[k]) return fail('Det går en tunnel under marken här.');
+    if (S.terrain[i] === WATER) return fail('Ytan ligger för nära vatten.');
+  }
+  const rock = tiles.filter(i => S.terrain[i] === MOUNTAIN);
+  if (!steps && !rock.length) return fail('Marken är redan plan här.');
+  return { ok: true, tiles, hgt, rock, goal, cost: steps * PRICE.level + rock.length * PRICE.blast };
+}
+export function levelLand(S, a, b) {
+  const p = planLevel(S, a, b); if (!p.ok) return p;
+  if (p.cost > S.money) return fail('Du har inte råd.');
+  S.hgt = p.hgt; for (const i of p.rock) S.terrain[i] = GRASS;
+  book(S, 'bygge', -p.cost); S.flags.level = true;
+  return p;
+}
+
 // --- Tunnlar ---
 // Under marken har varje ruta en egen nod: rutans nummer + antal rutor. Vägvalet går via step().
 /** Nästa nod åt håll d, eller -1. */
@@ -251,7 +287,7 @@ export function canStation(S, kind, i) {
   if (S.occ[i]) return fail('Platsen är upptagen.');
   if (stationAt(S, i)) return fail('Här finns redan en hållplats.');
   if (S.terrain[i] === WATER || S.terrain[i] === MOUNTAIN) return fail('Hållplatsen måste ligga på plan mark.');
-  if (shapeOf(S).slope[i]) return fail('Hållplatsen måste ligga på plan mark, inte i en backe.');
+  if (shapeOf(S).slope[i]) return fail('Hållplatsen måste ligga på plan mark. Använd Plana mark först.');
   if (S.portal[i]) return fail('Här ligger en tunnelmynning.');
   if (S[other(kind)][i]) return fail(kind === 'road' ? 'Hållplatsen kan inte ligga på ett spår.' : 'Stationen kan inte ligga på en väg.');
   const cost = PRICE.station[kind] + (S[kind][i] ? 0 : PRICE[kind]);

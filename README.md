@@ -13,7 +13,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.
 - Biltrafik med köer, trafikljus, bommar vid plankorsningar och ortsbor som kör egna bilar.
-- Tunnlar för väg och järnväg.
+- Tunnlar för väg och järnväg, och ett verktyg som planar ut mark.
 - Tågtrafik med signaler, köer, mötesspår och dubbelspår. Två tåg kan aldrig vara på samma spårsträcka.
 - Ekonomi med drift, underhåll och lån.
 - Sparas automatiskt i webbläsaren varje månad.
@@ -50,6 +50,5 @@ Testerna kräver Node 22 eller senare:
 ## Kända begränsningar
 
 - Stationer har plats för hur många tåg som helst.
-- Marken kan inte planas ut, så hållplatser och stationer måste ligga på plan mark.
 - Spelet kan inte förloras. Går kassan på minus kommer bara en varning.
 - Sparat spel finns bara i den webbläsare där du spelat.

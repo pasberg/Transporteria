@@ -126,6 +126,7 @@ export class Renderer {
       for (const s of S.stations) if (s.kind === 'rail' && s.i % n + (s.i / n | 0) === d) { const f = P.stS('rail', S.rail[s.i]).front, x = s.i % n; put(g, f, (2 * x - d) * TW, d * TH - base[s.i] * LV); }
     };
     each(objs);
+    if (ui.preview?.top) this.overlayTop(S, ui, g);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.labels(S, ui, g, dt);
     if (performance.now() - this.miniAt > 700) { this.drawMini(S); this.miniAt = performance.now(); }
@@ -134,7 +135,7 @@ export class Renderer {
   /** Hela markytan i halv upplösning, för utzoomat läge. Bara ändrade rutor ritas om. */
   groundCache(S) {
     const n = S.size, P = this.P;
-    if (this.gcS !== S) { this.gcS = S; this.gc = document.createElement('canvas'); this.gk = Math.min(0.5, 88 / n); this.gc.width = n * 2 * TW * this.gk; this.gc.height = (n * 2 * TH + TOP) * this.gk; this.gcT = new Uint8Array(n * n).fill(255); }
+    if (this.gcS !== S || this.gcH !== S.hgt) { this.gcS = S; this.gcH = S.hgt; this.gc = document.createElement('canvas'); this.gk = Math.min(0.5, 88 / n); this.gc.width = n * 2 * TW * this.gk; this.gc.height = (n * 2 * TH + TOP) * this.gk; this.gcT = new Uint8Array(n * n).fill(255); }
     const g = this.gc.getContext('2d'); g.setTransform(this.gk, 0, 0, this.gk, n * TW * this.gk, TOP * this.gk); const { base, slope } = shapeOf(S);
     for (let i = 0; i < n * n; i++) {
       const t = S.terrain[i]; if (this.gcT[i] === t) continue; this.gcT[i] = t;
@@ -213,6 +214,11 @@ export class Renderer {
     const q = SMOKE[o.type]; if (!q || S.day - o.activeDay > 4) return;
     const [x, y] = iso(q[0], q[1], q[2]);
     for (let k = 0; k < 4; k++) { const t = (this.time * 0.35 + k / 4 + o.id * 0.13) % 1; g.fillStyle = `rgba(235,232,225,${0.6 * (1 - t)})`; g.beginPath(); g.arc(sx + x + t * 16, sy + y - t * 30, 2.5 + t * 7, 0, 7); g.fill(); }
+  }
+  /** Markeringen en gång till ovanpå träd och berg, så att ytan syns medan man drar. */
+  overlayTop(S, ui, g) {
+    const n = S.size, H = (x, y) => iso(x, y, S.hgt[y * (n + 1) + x] * LV);
+    for (const i of ui.preview.tiles) { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], ui.preview.ok ? 'rgba(255,214,79,.42)' : 'rgba(200,50,30,.42)'); }
   }
   overlay(S, ui, g) {
     const n = S.size, H = (x, y) => iso(x, y, S.hgt[y * (n + 1) + x] * LV), T = (i, col) => { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], col); };

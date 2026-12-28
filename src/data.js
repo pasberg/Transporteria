@@ -51,6 +51,7 @@ export const PRICE = {
   road: 1000, rail: 2600,
   terrain: { grass: 1, sand: 1, forest: 1.4, mountain: 3, water: 6 },
   link: 150, demolish: 200, signal: 800, slope: 1.4,
+  level: 1200, blast: 6000, // per hörn och nivå som flyttas, och per bergruta som sprängs bort
   tunnel: { road: 9000, rail: 20000 }, // per ruta, mot 1 000 och 2 600 på plan mark
   station: { road: 6000, rail: 22000 },
   upkeep: { road: 24, rail: 70, stationRoad: 400, stationRail: 1500, tunnel: 250 }, // per år
