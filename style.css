@@ -29,7 +29,7 @@ button.warn{color:var(--falu)}
 .dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .bar{height:6px;background:var(--paper2);border-radius:3px;overflow:hidden;margin:2px 0 6px}.bar i{display:block;height:100%}
-.tabs{display:flex;margin:8px 0}.tabs button{flex:1;border-radius:0}.tabs button:first-child{border-radius:5px 0 0 5px}.tabs button:last-child{border-radius:0 5px 5px 0;margin-left:-1px}.tabs .on,.model.on{background:var(--yellow)!important;border-color:#c9a21c}
+.tabs{display:flex;margin:8px 0}.tabs button{flex:1;border-radius:0}.tabs button:first-child{border-radius:5px 0 0 5px}.tabs button:last-child{border-radius:0 5px 5px 0;margin-left:-1px}.tabs .on,.stops .on,.model.on{background:var(--yellow)!important;border-color:#c9a21c}
 .model{display:block;width:100%;text-align:left;margin-bottom:5px}.model b{display:flex;justify-content:space-between}
 .stops{list-style:none;margin:0;padding:0}.stops li{display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--line)}.stops button,.step button{padding:1px 8px}
 .step{display:flex;align-items:center;gap:6px}.step span{min-width:20px;text-align:center;font-variant-numeric:tabular-nums}

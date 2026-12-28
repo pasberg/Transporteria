@@ -6,10 +6,14 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 
 ## Spelet
 
-- Slumpgenererad värld. Samma världsnamn ger samma karta.
+- Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.
 - Fem råvaror, fem förädlande industrier och byar som köper livsmedel, bränsle och varor.
-- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post.
+- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
+- Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
+- Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.
+- Biltrafik med köer, trafikljus, bommar vid plankorsningar och ortsbor som kör egna bilar.
+- Tunnlar för väg och järnväg.
 - Tågtrafik med signaler, köer, mötesspår och dubbelspår. Två tåg kan aldrig vara på samma spårsträcka.
 - Ekonomi med drift, underhåll och lån.
 - Sparas automatiskt i webbläsaren varje månad.
@@ -45,8 +49,7 @@ Testerna kräver Node 22 eller senare:
 
 ## Kända begränsningar
 
-- Bilar väntar inte på varandra och stannar inte för tåg i plankorsningar.
 - Stationer har plats för hur många tåg som helst.
-- Gods kan inte lastas om mellan fordon.
+- Marken kan inte planas ut, så hållplatser och stationer måste ligga på plan mark.
 - Spelet kan inte förloras. Går kassan på minus kommer bara en varning.
 - Sparat spel finns bara i den webbläsare där du spelat.

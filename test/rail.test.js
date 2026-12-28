@@ -6,8 +6,8 @@ import * as sim from '../src/sim.js';
 /** Platt värld med två byar och ett rakt spår mellan stationerna i kolumn 10 och 10 + len. */
 function line(len, trains, wagons = 3, more = 0) {
   const S = createWorld({ seed: 'räls', size: 96 }), n = S.size, at = (x, y) => y * n + x;
-  for (const k of ['road', 'rail', 'own', 'occ', 'sig']) S[k].fill(0);
-  S.terrain.fill(1); S.industries = []; S.stations = []; S.money = 1e8; S.towns = S.towns.slice(0, 2);
+  for (const k of ['road', 'rail', 'own', 'occ', 'sig', 'portal', 'tun']) S[k].fill(0);
+  S.hgt = new Uint8Array(S.hgt.length); S.terrain.fill(1); S.industries = []; S.stations = []; S.money = 1e8; S.towns = S.towns.slice(0, 2);
   const ends = [10, 10 + len];
   S.towns.forEach((t, q) => { t.x = ends[q]; t.y = 44; t.roads = [at(ends[q], 44)]; t.houses = [0, 1, 2, 3].map(k => ({ i: at(ends[q] + k - 2, 43), l: 5, v: 0 })); t.houses.forEach(h => { S.occ[h.i] = 1; }); t.pop = 480; t.g = -1e9; });
   const st = ends.map(x => sim.placeStation(S, 'rail', at(x, 46)).station);

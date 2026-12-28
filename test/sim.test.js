@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorld, serialize, deserialize, neighbor } from '../src/world.js';
+import { createWorld, serialize, deserialize, neighbor, worldPlan } from '../src/world.js';
 import * as sim from '../src/sim.js';
 import { INDUSTRY } from '../src/data.js';
 
@@ -21,12 +21,14 @@ function connect(S, kind, a, b) {
 const nearest = (list, o) => [...list].sort((a, b) => Math.hypot(a.x - o.x, a.y - o.y) - Math.hypot(b.x - o.x, b.y - o.y))[0];
 
 test('världar har allt som behövs och samma frö ger samma värld', () => {
-  for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) for (const size of [96, 128, 160]) {
+  for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) for (const size of [64, 128, 224]) {
     const S = createWorld({ seed, size });
     for (const t of Object.keys(INDUSTRY)) assert.ok(byType(S, t).length, `${seed}/${size} saknar ${t}`);
-    assert.ok(S.towns.length >= 5);
+    assert.ok(S.towns.length === worldPlan(size).towns);
     assert.equal(new Set(S.towns.map(t => t.name)).size, S.towns.length);
     for (const t of S.towns) assert.ok(t.pop > 30, `${t.name} ${t.pop}`);
+    const pops = S.towns.map(t => t.pop); assert.ok(Math.max(...pops) > Math.min(...pops) * 4, pops.join());
+    assert.ok(S.industries.every(o => S.occ[o.yard] === 3));
   }
   assert.equal(serialize(createWorld({ seed: 'x' })), serialize(createWorld({ seed: 'x' })));
 });
@@ -57,12 +59,14 @@ test('tåg med blandade vagnar mellan två byar', () => {
   console.log('tåg: intäkt', S.ledger[0].frakt | 0, 'drift', S.ledger[0].drift | 0);
 });
 
-test('byar växer, och snabbare med service', () => {
+test('byar utan transporter står nästan still, med service växer de', () => {
   const S = createWorld({ seed: 'by' }), p0 = S.towns.map(t => t.pop);
   const t = S.towns[0], base = sim.growthRate(S, t); t.recv = { pass: 0, mat: 0 };
   assert.ok(sim.growthRate(S, t) > base * 1.5);
-  run(S, 365 * 3);
-  S.towns.forEach((x, i) => assert.ok(x.pop > p0[i]));
+  t.recv = {}; const u = S.towns[4]; const end = S.day + 1095;
+  while (S.day < end) { u.recv = { pass: S.day, post: S.day }; sim.tick(S); }
+  S.towns.forEach((x, i) => { if (x !== u) assert.ok(x.pop >= p0[i] && x.pop < p0[i] * 1.3 + 50, `${x.name} ${p0[i]} ${x.pop}`); });
+  assert.ok(u.pop > p0[4] * 1.8, `${p0[4]} ${u.pop}`);
   console.log('byar:', S.towns.map((x, i) => `${x.name} ${p0[i]}→${x.pop}`).join(', '));
 });
 

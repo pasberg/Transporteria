@@ -1,7 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
-import { growTown, refreshStations, settleOldTrains } from './sim.js';
+import { growTown, refreshStations, upgradeSave } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 
@@ -28,6 +28,48 @@ export function neighbor(S, i, d) {
   return x < 0 || y < 0 || x >= S.size || y >= S.size ? -1 : y * S.size + x;
 }
 
+// --- Höjder. S.hgt har en nivå per ruthörn, (size + 1)². Intilliggande hörn skiljer högst en nivå. ---
+const SHAPE = new WeakMap();
+/** base = lägsta hörnet, slope = vilka hörn som är en nivå högre (1 N, 2 O, 4 S, 8 V). */
+export function shapeOf(S) {
+  let r = SHAPE.get(S.hgt); if (r) return r;
+  const n = S.size, m = n + 1, base = new Uint8Array(n * n), slope = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const v = y * m + x, c = [S.hgt[v], S.hgt[v + 1], S.hgt[v + m + 1], S.hgt[v + m]], b = Math.min(...c);
+    base[y * n + x] = b; slope[y * n + x] = c.reduce((a, h, k) => a | (h > b ? 1 << k : 0), 0);
+  }
+  r = { base, slope }; SHAPE.set(S.hgt, r); return r;
+}
+/** Markens höjd i en punkt, i nivåer. */
+export function heightAt(S, u, v) {
+  const n = S.size, x = Math.max(0, Math.min(n - 1, Math.floor(u))), y = Math.max(0, Math.min(n - 1, Math.floor(v)));
+  const a = Math.max(0, Math.min(1, u - x)), b = Math.max(0, Math.min(1, v - y)), m = n + 1, k = y * m + x, H = S.hgt;
+  return (H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + m] * (1 - a) + H[k + m + 1] * a) * b;
+}
+function blur(a, n, r) {
+  for (const [p, q] of [[1, n], [n, 1]]) { const o = Float32Array.from(a); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) { s += o[j * q + k * p]; c++; } a[j * q + i * p] = s / c; } }
+}
+function makeHeights(S, h, water) {
+  const n = S.size, m = n + 1, f = Float32Array.from(h), hills = fbm(S, n, Math.max(3, Math.round(n / 18)), 2);
+  blur(f, n, 3); blur(f, n, 3);
+  const top = quantile(f, 0.995);
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) {
+    const t = Math.min(y, n - 1) * n + Math.min(x, n - 1), a = Math.max(0, (f[t] - water) / (top - water));
+    S.hgt[y * m + x] = Math.max(0, Math.min(8, Math.round(a * a * 6 + a * 1.5 + (hills[t] - 0.5) * 7 * Math.min(1, a * 4))));
+  }
+  for (let i = 0; i < n * n; i++) if (S.terrain[i] === WATER) { const v = (i / n | 0) * m + i % n; for (const k of [v, v + 1, v + m, v + m + 1]) S.hgt[k] = 0; }
+  // Sänk tills alla grannhörn skiljer högst ett steg
+  const lower = (v, x, y, list) => { for (const [a, b] of list) if (x + a >= 0 && x + a < m && y + b >= 0 && y + b < m) S.hgt[v] = Math.min(S.hgt[v], S.hgt[v + b * m + a] + 1); };
+  for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) lower(y * m + x, x, y, [[-1, 0], [-1, -1], [0, -1], [1, -1]]);
+  for (let y = m - 1; y >= 0; y--) for (let x = m - 1; x >= 0; x--) lower(y * m + x, x, y, [[1, 0], [1, 1], [0, 1], [-1, 1]]);
+}
+
+/** Ungefär hur många byar och industrier en kartstorlek får. */
+export function worldPlan(size) {
+  const scale = size * size / (128 * 128);
+  return { towns: Math.max(4, Math.round(11 * scale)), industries: Object.fromEntries(Object.entries(INDUSTRY).map(([t, D]) => [t, Math.max(1, Math.round(D.n * scale))])) };
+}
+
 function mainland(S) { // största sammanhängande landmassan
   const seen = new Uint8Array(S.terrain.length); let best = [];
   for (let s = 0; s < seen.length; s++) {
@@ -47,8 +89,9 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
   const S = {
     v: 1, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
-    own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
-    towns: [], industries: [], stations: [], vehicles: [], nextId: 1,
+    own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
+    portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
+    towns: [], industries: [], stations: [], vehicles: [], cars: [], lights: [], nextId: 1,
     ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [],
   };
   const h = fbm(S, size, 5, 5), f = fbm(S, size, 9, 4);
@@ -57,14 +100,16 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
     h[y * size + x] -= Math.max(0, 0.09 - e) * 3.2;
   }
   const hi = quantile(h, 0.93), fo = quantile(f, 0.68);
-  let land = [];
+  let land = [], water = 0;
   for (let q = 0.26; q >= 0; q -= 0.04) {
-    const w = quantile(h, q);
+    const w = water = quantile(h, q);
     for (let i = 0; i < N; i++) S.terrain[i] = h[i] < w ? WATER : h[i] < w + 0.012 ? SAND : h[i] > hi ? MOUNTAIN : f[i] > fo ? FOREST : GRASS;
     land = mainland(S);
     if (land.length > N * 0.55) break;
   }
   for (let i = 0; i < N; i++) S.shade[i] = randInt(S, 256);
+  makeHeights(S, h, water);
+  const slope = shapeOf(S).slope;
   const onLand = new Uint8Array(N); for (const i of land) onLand[i] = 1;
   const free = (x, y, w, hh, m) => {
     for (let b = y - m; b < y + hh + m; b++) for (let a = x - m; a < x + w + m; a++) {
@@ -74,33 +119,34 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
     }
     return true;
   };
-  const scale = N / (128 * 128), used = new Set();
+  const plan = worldPlan(size), used = new Set();
 
   // Byar
-  const nTowns = Math.max(5, Math.round(11 * scale));
+  const nTowns = plan.towns; // några få stora orter och många små
+  const goals = Array.from({ length: nTowns }, (_, k) => Math.round(45 + 1250 * (1 - (k + rand(S) * 0.6) / nTowns) ** 3 + rand(S) * 60));
   let minD = size / Math.sqrt(nTowns) * 0.75;
   for (let k = 0; S.towns.length < nTowns && k < 6000; k++) {
     if (k % 500 === 499) minD *= 0.85;
     const c = land[randInt(S, land.length)], x = c % size, y = c / size | 0;
-    if (!free(x, y, 1, 1, 2) || S.towns.some(t => Math.hypot(t.x - x, t.y - y) < minD)) continue;
+    if (slope[c] || !free(x, y, 1, 1, 2) || S.towns.some(t => Math.hypot(t.x - x, t.y - y) < minD)) continue;
     for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) S.terrain[c + b * size + a] = GRASS;
     const t = { id: S.nextId++, name: townName(S, used), x, y, houses: [], roads: [c], g: 0, pop: 0, recv: {}, hist: [] };
     S.own[c] = 2;
     const d = randInt(S, 2);
     for (const e of [d, d + 2]) { const n = neighbor(S, c, e); link(S, 'road', c, e); S.own[n] = 2; t.roads.push(n); }
     S.towns.push(t);
-    const goal = 90 + randInt(S, 260);
-    for (let g = 0; g < 400 && t.pop < goal; g++) growTown(S, t);
+    const goal = goals[S.towns.length - 1];
+    for (let g = 0; g < 1500 && t.pop < goal; g++) growTown(S, t);
     t.g = 0;
   }
 
   // Industrier (2x2 rutor), minst en av varje sort
   for (const [type, D] of Object.entries(INDUSTRY)) {
-    const n = Math.max(1, Math.round(D.n * scale));
-    for (let c = 0; c < n; c++) for (let k = 0; k < 4000; k++) {
+    for (let c = 0; c < plan.industries[type]; c++) for (let k = 0; k < 9000; k++) {
       const p = land[randInt(S, land.length)], x = p % size, y = p / size | 0;
-      const near = k < 2500 ? size / 14 : 3;
+      const near = k < 2500 ? size / 14 : k < 6000 ? 4 : 2.5;
       if (!free(x, y, 2, 2, k < 3000 ? 2 : 1)) continue;
+      if (slope[p] || slope[p + 1] || slope[p + size] || slope[p + size + 1]) continue;
       if (S.industries.some(o => Math.hypot(o.x - x, o.y - y) < near * (o.type === type ? 3 : 1))) continue;
       if (k < 1500 && type === 'skogsbruk' && S.terrain[p] !== FOREST) continue;
       if (k < 1500 && type === 'bondgard' && S.terrain[p] !== GRASS) continue;
@@ -108,7 +154,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
       const ind = { id: S.nextId++, type, x, y, name: `${D.name} ${near2.name}`, stock: {}, input: {}, made: 0, moved: 0, last: { made: 0, moved: 0 }, activeDay: -99 };
       if (D.prod) { ind.prod = Math.round(D.prod * (0.7 + rand(S) * 0.7)); ind.stock[D.out] = 60; }
       for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const i = (y + b) * size + x + a; S.occ[i] = 2; if (S.terrain[i] !== SAND) S.terrain[i] = GRASS; }
-      S.industries.push(ind);
+      S.industries.push(ind); addYard(S, ind);
       break;
     }
   }
@@ -117,13 +163,23 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
   return S;
 }
 
+/** Lagerrutan bredvid en industri, där färdigt gods syns. */
+export function addYard(S, o) {
+  const n = S.size, slope = shapeOf(S).slope, spots = [[2, 1], [1, 2], [2, 0], [0, 2], [-1, 1], [1, -1], [-1, 0], [0, -1]];
+  const open = spots.map(([a, b]) => [o.x + a, o.y + b]).filter(([x, y]) => x > 0 && y > 0 && x < n - 1 && y < n - 1).map(([x, y]) => y * n + x)
+    .filter(i => !S.occ[i] && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !S.stations.some(s => s.i === i));
+  const i = open.find(k => !slope[k]) ?? open[0];
+  if (i === undefined) return;
+  o.yard = i; S.occ[i] = 3; if (S.terrain[i] !== SAND) S.terrain[i] = GRASS;
+}
+
 export function link(S, kind, i, d) {
   const n = neighbor(S, i, d);
   S[kind][i] |= 1 << d; S[kind][n] |= 1 << ((d + 2) % 4);
 }
 
 // --- Spara / ladda ---
-const ARR = ['terrain', 'shade', 'road', 'rail', 'own', 'occ', 'sig'];
+const ARR = ['terrain', 'shade', 'road', 'rail', 'own', 'occ', 'sig', 'hgt', 'portal', 'tun'];
 export function serialize(S) {
   const o = { ...S, events: [] };
   for (const k of ARR) { let s = ''; for (const b of S[k]) s += String.fromCharCode(b); o[k] = btoa(s); }
@@ -132,9 +188,8 @@ export function serialize(S) {
 export function deserialize(str) {
   const S = JSON.parse(str);
   if (S.v !== 1) throw new Error('Okänd sparfilsversion');
-  for (const k of ARR) S[k] = S[k] === undefined ? new Uint8Array(S.size * S.size) : Uint8Array.from(atob(S[k]), c => c.charCodeAt(0));
-  settleOldTrains(S);
-  refreshStations(S);
+  for (const k of ARR) S[k] = S[k] === undefined ? new Uint8Array(k === 'hgt' ? (S.size + 1) ** 2 : S.size * S.size) : Uint8Array.from(atob(S[k]), c => c.charCodeAt(0));
+  upgradeSave(S);
   return S;
 }
 export const housePop = l => HOUSE_POP[l];

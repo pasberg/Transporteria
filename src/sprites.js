@@ -1,4 +1,6 @@
+import { CARGO } from './data.js';
 // All grafik ritas i kod till små förrenderade bilder. u går åt sydost, v åt sydväst, z uppåt.
+export const LV = 14; // höjden på en terrängnivå, i bildpunkter
 export const TW = 32, TH = 16; // halva rutans bredd och höjd
 const RES = 2;
 export const iso = (u, v, z = 0) => [(u - v) * TW, (u + v) * TH - z];
@@ -67,7 +69,18 @@ function cyl(g, u, v, r, z0, z1, col, top) {
   g.fillStyle = gr; g.beginPath(); g.ellipse(x, y - z0, w, e, 0, 0, Math.PI); g.lineTo(x - w, y - z1); g.ellipse(x, y - z1, w, e, 0, Math.PI, 0, true); g.lineTo(x + w, y - z0); g.fill();
   g.fillStyle = top || shade(col, 1.15); g.beginPath(); g.ellipse(x, y - z1, w, e, 0, 0, 7); g.fill();
 }
-const tile = (g, col) => poly(g, [[0, -0.5], [TW + 0.8, TH], [0, 2 * TH + 0.5], [-TW - 0.8, TH]], col);
+// Lutande rutor: SL anger vilka hörn som är en nivå högre (1 N, 2 O, 4 S, 8 V)
+let SL = 0;
+const zAt = (u, v) => { const c = k => (SL >> k & 1); return LV * ((c(0) * (1 - u) + c(1) * u) * (1 - v) + (c(3) * (1 - u) + c(2) * u) * v); };
+const sloped = (sl, f) => { SL = sl; const r = f(); SL = 0; return r; };
+function tile(g, col) {
+  const z = [0, 1, 2, 3].map(k => LV * (SL >> k & 1)), C = [[0, -0.5 - z[0]], [TW + 0.8, TH - z[1]], [0, 2 * TH + 0.5 - z[2]], [-TW - 0.8, TH - z[3]]];
+  if (!SL) return poly(g, C, col);
+  const lit = (du, dv) => shade(col, 1 + (du * 0.19 + dv * 0.07) / LV); // ljuset kommer från vänster
+  const tri = z[0] === z[2] ? [[0, 1, 2, z[1] - z[0], z[2] - z[1]], [0, 2, 3, z[2] - z[3], z[3] - z[0]]] : [[0, 1, 3, z[1] - z[0], z[3] - z[0]], [1, 2, 3, z[2] - z[3], z[2] - z[1]]];
+  poly(g, C, lit(tri[0][3], tri[0][4]));
+  for (const [a, b, c, du, dv] of tri) poly(g, [C[a], C[b], C[c]], lit(du, dv));
+}
 const flat = (g, u0, v0, u1, v1, col) => poly(g, [iso(u0, v0), iso(u1, v0), iso(u1, v1), iso(u0, v1)], col);
 function spruce(g, u, v, h, col) {
   const [x, y] = iso(u, v);
@@ -128,7 +141,7 @@ function strokeNet(g, m, offs, width, col, dash) {
       const t = k / 8, A = EDGE[a], B = b < 0 ? [0.5, 0.5] : EDGE[b];
       const q = c => (1 - t) ** 2 * A[c] + 2 * t * (1 - t) * 0.5 + t * t * B[c], dq = c => 2 * (1 - t) * (0.5 - A[c]) + 2 * t * (B[c] - 0.5);
       let du = dq(0), dv = dq(1); if (!du && !dv) { du = 0.5 - A[0]; dv = 0.5 - A[1]; }
-      const l = Math.hypot(du, dv) || 1, p = iso(q(0) - dv / l * o, q(1) + du / l * o);
+      const l = Math.hypot(du, dv) || 1, pu = q(0) - dv / l * o, pv = q(1) + du / l * o, p = iso(pu, pv, zAt(pu, pv));
       k ? g.lineTo(...p) : g.moveTo(...p);
     }
     g.stroke();
@@ -137,7 +150,7 @@ function strokeNet(g, m, offs, width, col, dash) {
 }
 const bridge = g => { flat(g, 0.08, 0.08, 0.92, 0.92, '#8b7a63'); for (const [a, b] of [[0.2, 0.9], [0.9, 0.9], [0.9, 0.2]]) { const [x, y] = iso(a, b); g.fillStyle = '#5c5145'; g.fillRect(x - 1.5, y, 3, 7); } };
 function roadS(m, town, br) {
-  return sprite(72, 46, 36, 4, g => {
+  return sprite(72, 62, 36, 19, g => {
     if (br) bridge(g);
     if (m === 0) flat(g, 0.3, 0.3, 0.7, 0.7, '#6d6c69');
     if (town) { strokeNet(g, m, [0], 23, '#c9c2b0'); }
@@ -147,7 +160,7 @@ function roadS(m, town, br) {
   });
 }
 function railS(m, br, cross) {
-  return sprite(72, 46, 36, 4, g => {
+  return sprite(72, 62, 36, 19, g => {
     if (br) bridge(g);
     if (m === 0) flat(g, 0.35, 0.35, 0.65, 0.65, '#94897a');
     if (!cross) strokeNet(g, m, [0], 14, '#a89c89');
@@ -166,9 +179,24 @@ function stationS(kind, m) {
     front: kind === 'rail' ? sprite(72, 60, 36, 18, g => { const ns = m & 5 && !(m & 10); ns ? box(g, 0.75, 0, 1, 1, 0, 3, '#cbc3b2') : box(g, 0, 0.75, 1, 1, 0, 3, '#cbc3b2'); }) : null };
 }
 
+/** Lagerruta med 0-9 staplar av godset. */
+function yard(g, c, n) {
+  const col = CARGO[c].color;
+  flat(g, 0.03, 0.03, 0.97, 0.97, '#8f897b'); flat(g, 0.07, 0.07, 0.93, 0.93, '#bcb4a1');
+  for (let k = 0; k < n; k++) {
+    const u = 0.23 + (k % 3) * 0.27, v = 0.23 + (k / 3 | 0) * 0.27;
+    if (c === 'kol' || c === 'malm' || c === 'sad') pile(g, u, v + 0.04, 0.13, 9, col);
+    else if (c === 'timmer') for (const [a, z] of [[-0.05, 0], [0.05, 0], [0, 4]]) box(g, u - 0.11, v + a - 0.045, u + 0.11, v + a + 0.045, z, z + 4, col, '#c39a63');
+    else if (c === 'virke') for (let z = 0; z < 3; z++) box(g, u - 0.11, v - 0.09, u + 0.11, v + 0.09, z * 3, z * 3 + 2.4, col);
+    else if (c === 'olja' || c === 'bransle') for (const [a, b] of [[-0.05, -0.05], [0.06, 0.05]]) cyl(g, u + a, v + b, 0.055, 0, 8, col);
+    else if (c === 'stal') for (const a of [-0.05, 0.06]) cyl(g, u + a, v, 0.06, 0, 6, col, '#dfe6ea');
+    else { box(g, u - 0.1, v - 0.1, u + 0.1, v + 0.1, 0, 9, col); box(g, u - 0.1, v - 0.02, u + 0.1, v + 0.02, 9, 9.6, '#f3efe4'); }
+  }
+}
+
 export function makeSprites() {
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-  const ground = cols => cols.map(c => sprite(68, 36, 34, 2, g => tile(g, c)));
+  const ground = cols => many(15, sl => cols.slice(sl ? 2 : 0).map(c => sloped(sl, () => sprite(68, 52, 34, 17, g => tile(g, c)))));
   const P = { house: [null, ...many(5, l => many(4, v => house(l + 1, v)))], ind: {}, road: {}, rail: {}, st: {} };
   P.ground = [ground(['#4d8cab', '#4a88a7', '#508fae', '#4b8aa9']), ground(['#92b05f', '#8fad5c', '#95b362', '#8cab5a']), ground(['#7c9d55', '#799a52', '#7f9f57', '#779851']), ground(['#a3a08f', '#9d9a8a', '#a8a594', '#9a9787']), ground(['#dccb99', '#d8c794', '#dfcf9e', '#d6c491'])];
   P.shore = many(4, d => sprite(72, 40, 36, 4, g => { const q = [[0, 0, 1, 0.16], [0.84, 0, 1, 1], [0, 0.84, 1, 1], [0, 0, 0.16, 1]][d]; flat(g, ...q, 'rgba(205,232,235,.5)'); const r = [[0, 0, 1, 0.07], [0.93, 0, 1, 1], [0, 0.93, 1, 1], [0, 0, 0.07, 1]][d]; flat(g, ...r, 'rgba(240,248,244,.75)'); }));
@@ -187,9 +215,12 @@ export function makeSprites() {
     if (lvl === 2) { const m = (p, f) => [t[0] + (p[0] - t[0]) * f, t[1] + (p[1] - t[1]) * f]; poly(g, [t, m(rl, 0.75), m([(rl[0] + rf[0]) / 2, (rl[1] + rf[1]) / 2], 0.5), m(rf, 0.7)], '#f5f6f2'); poly(g, [t, m(rf, 0.7), m([(rr[0] + rf[0]) / 2, (rr[1] + rf[1]) / 2], 0.45), m(rr, 0.7)], '#d3dadc'); }
   }));
   for (const t of Object.keys(IND)) P.ind[t] = sprite(148, 150, 74, 78, IND[t]);
-  P.roadS = memo((m, town, br) => roadS(m, town, br)); P.railS = memo((m, br, x) => railS(m, br, x)); P.stS = memo((k, m) => stationS(k, m));
+  P.found = sprite(72, 54, 36, 17, g => box(g, 0.02, 0.02, 0.98, 0.98, 0, LV, '#a39c8c', '#b3ac9a'));
+  P.yard = Object.fromEntries(Object.keys(CARGO).map(c => [c, many(10, n => sprite(72, 62, 36, 26, g => yard(g, c, n)))]));
+  P.roadS = memo((m, town, br, sl) => sloped(sl, () => roadS(m, town, br))); P.railS = memo((m, br, x, sl) => sloped(sl, () => railS(m, br, x))); P.stS = memo((k, m) => stationS(k, m));
   for (let m = 0; m < 16; m++) { // alla väg- och spårformer i förväg, så att arken är klara från start
-    for (const br of [false, true]) { P.roadS(m, false, br); P.roadS(m, true, br); P.railS(m, br, false); P.railS(m, br, true); }
+    for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl); P.roadS(m, true, false, sl); P.railS(m, false, false, sl); if (m === 5 || m === 10) P.railS(m, false, true, sl); }
+    P.roadS(m, false, true, 0); P.railS(m, true, false, 0);
     P.stS('road', m); P.stS('rail', m);
   }
   return P;
