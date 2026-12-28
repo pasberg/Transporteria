@@ -47,7 +47,7 @@ export function canLink(S, kind, i, d) {
   if (n < 0 || oth[i] & (1 << d) || oth[n] & (1 << opp(d))) return false;
   return (!S.portal[i] || S.portal[i] - 1 === opp(d)) && (!S.portal[n] || S.portal[n] - 1 === d);
 }
-const tileCost = (S, kind, i) => PRICE[kind] * PRICE.terrain[TERRAIN[S.terrain[i]]] * (shapeOf(S).slope[i] ? PRICE.slope : 1);
+export const tileCost = (S, kind, i) => PRICE[kind] * PRICE.terrain[TERRAIN[S.terrain[i]]] * (shapeOf(S).slope[i] ? PRICE.slope : 1);
 const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
 
 /** Billigaste sträckning mellan två rutor. Undviker hus och korsar det andra nätet bara rakt över. */
@@ -290,7 +290,7 @@ export function canStation(S, kind, i) {
   if (shapeOf(S).slope[i]) return fail('Hållplatsen måste ligga på plan mark. Använd Plana mark först.');
   if (S.portal[i]) return fail('Här ligger en tunnelmynning.');
   if (S[other(kind)][i]) return fail(kind === 'road' ? 'Hållplatsen kan inte ligga på ett spår.' : 'Stationen kan inte ligga på en väg.');
-  const cost = PRICE.station[kind] + (S[kind][i] ? 0 : PRICE[kind]);
+  const cost = PRICE.station[kind] + (S[kind][i] ? 0 : Math.round(tileCost(S, kind, i)));
   return cost > S.money ? { ok: false, msg: 'Du har inte råd.', cost } : { ok: true, cost };
 }
 export function placeStation(S, kind, i) {
@@ -416,7 +416,7 @@ const intact = (S, v) => { let a = v.trail[v.trail.length - 1]; for (let k = 0; 
 export function payment(S, cargo, n, a, b, days) {
   const D = CARGO[cargo], dist = manhattan(S, a, b);
   const late = Math.max(0, days - D.slack - dist * 0.75);
-  return Math.round(n * dist * D.rate * Math.max(0.3, 1 - late / 150));
+  return Math.round(n * (D.cost + dist * D.rate) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
 }
 function unload(S, v, s) {
   let sum = 0;
@@ -448,7 +448,7 @@ function load(S, v, s, dt) {
     if (queued(S, v, s, h.c)) { if (v.full || v.dwell < 2) done = false; continue; }
     let want = Math.min(h.cap - h.n, h.cap * dt / 1.5), got = 0;
     if (h.c === 'pass' || h.c === 'post') { got = Math.min(want, s.wait[h.c]); s.wait[h.c] -= got; }
-    else for (const o of sources(S, s, h.c)) { const g = Math.min(want - got, o.stock[h.c] || 0); o.stock[h.c] = (o.stock[h.c] || 0) - g; o.moved += g; got += g; }
+    else for (const o of sources(S, s, h.c)) { const g = Math.min(want - got, o.stock[h.c] || 0); o.stock[h.c] = (o.stock[h.c] || 0) - g; o.moved += g; got += g; if (g > 0) { const kr = g * CARGO[h.c].cost; book(S, 'inkop', -kr); v.year -= kr; } } // godset köps av industrin
     const z = S.size, had = h.n; let fx = 0, fy = 0, dd = 0;
     for (const l of lots) { const g = Math.min(want - got, l.n); if (g <= 0) continue; const paid = l.paid * g / l.n; l.n -= g; l.paid -= paid; h.paid += paid; fx += g * (l.from % z); fy += g * (l.from / z | 0); dd += g * l.day; got += g; }
     if (lots.length && got > 0) { const t = had + got; h.from = Math.round((had * ((h.from ?? 0) / z | 0) + fy) / t) * z + Math.round((had * ((h.from ?? 0) % z) + fx) / t); h.day = (had * h.day + dd) / t; h.lot = true; }
@@ -672,6 +672,7 @@ function daily(S) {
       }
     }
   }
+  for (const s of S.stations) for (const l of s.lots) l.day++; // väntan i omlastningslagret räknas inte som transporttid
   for (const s of S.stations) if (s.share) for (const [c, f] of [['pass', 0.035], ['post', 0.01]]) s.wait[c] = Math.min(40 + s.share * f * 25, s.wait[c] + s.share * f);
   for (const t of S.towns) { t.g += growthRate(S, t); while (t.g >= 1) { t.g--; growTown(S, t); } }
   let run = 0;

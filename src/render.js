@@ -1,4 +1,4 @@
-import { CARGO, INDUSTRY, STOCK_MAX, TRANSFER_MAX, WATER, FOREST, MOUNTAIN, RADIUS } from './data.js';
+import { CARGO, INDUSTRY, STOCK_MAX, TRANSFER_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
 import { TW, TH, LV, iso, put, useSheet, makeSprites, orientedBox, poly, SMOKE } from './sprites.js';
 import { neighbor, shapeOf, heightAt } from './world.js';
 import { modelOf, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES } from './sim.js';
@@ -118,7 +118,7 @@ export class Renderer {
         else if (S.portal[i]) this.portalArch(S, i, x, y, g);
         else if (S.road[i] && S.rail[i]) this.gates(S, i, x, y, g);
         else if (lights.has(i)) this.lightPosts(S, i, x, y, g);
-        else if (!S.road[i] && !S.rail[i]) { const t = S.terrain[i], h = S.shade[i]; if (slope[i] && t !== MOUNTAIN) sy -= LV / 2; if (t === FOREST) put(g, P.forest[h & 7], sx, sy); else if (t === MOUNTAIN) put(g, P.mount[this.peak(S, i)], sx, sy); else if (t === 1 && h > 246) put(g, P.forest[h & 7], sx, sy); }
+        else if (!S.road[i] && !S.rail[i]) { const t = S.terrain[i], h = S.shade[i]; if (slope[i] && t !== MOUNTAIN) sy -= LV / 2; if (t === FOREST) put(g, P.forest[h & 7], sx, sy); else if (t === MOUNTAIN) put(g, P.mount[this.peak(S, i)], sx, sy); else if (t === BOG) put(g, P.bog[h & 3], sx, sy); else if (t === ROCK) put(g, P.rock[h & 3], sx, sy); else if (t === 1 && h > 246) put(g, P.forest[h & 7], sx, sy); }
       }
     };
     objs.end = d => {
@@ -253,7 +253,7 @@ export class Renderer {
     for (const f of this.floats) { const q = (this.time - f.t) / 2.2, [x, y] = this.toScreen(f.i % S.size + 0.5, (f.i / S.size | 0) + 0.5, 40); g.globalAlpha = 1 - q * q; g.font = `700 15px ${font}`; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(25,45,30,.85)'; g.strokeText(f.text, x, y - q * 34); g.fillStyle = '#d9f59a'; g.fillText(f.text, x, y - q * 34); g.globalAlpha = 1; }
   }
   drawMini(S) {
-    const { base, slope } = shapeOf(S), n = S.size, im = new ImageData(n, n), C = [[77, 140, 171], [146, 176, 95], [88, 126, 76], [150, 147, 134], [220, 203, 153]];
+    const { base, slope } = shapeOf(S), n = S.size, im = new ImageData(n, n), C = [[77, 140, 171], [146, 176, 95], [88, 126, 76], [150, 147, 134], [220, 203, 153], [205, 181, 98], [112, 122, 84], [168, 169, 143]];
     for (let i = 0; i < n * n; i++) { const q = 0.9 + base[i] * 0.045 + (slope[i] & 1 ? -0.05 : slope[i] ? 0.03 : 0); let c = C[S.terrain[i]].map(k => Math.min(255, k * (S.terrain[i] ? q : 1))); if (S.rail[i]) c = [40, 40, 45]; else if (S.road[i]) c = [235, 228, 208]; if (S.occ[i] === 1) c = [166, 58, 38]; if (S.occ[i] === 2) c = [255, 214, 79]; im.data.set([...c, 255], i * 4); }
     for (const v of S.vehicles) if (v.trail[v.trail.length - 1] < n * n) im.data.set([255, 255, 255, 255], v.trail[v.trail.length - 1] * 4);
     this.mc ??= document.createElement('canvas'); this.mc.width = this.mc.height = n; this.mc.getContext('2d').putImageData(im, 0, 0);

@@ -196,9 +196,21 @@ function yard(g, c, n) {
 
 export function makeSprites() {
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
-  const ground = cols => many(15, sl => cols.slice(sl ? 2 : 0).map(c => sloped(sl, () => sprite(68, 52, 34, 17, g => tile(g, c)))));
+  const ground = (cols, extra) => many(15, sl => cols.slice(sl ? 2 : 0).map((c, k) => sloped(sl, () => sprite(68, 52, 34, 17, g => { tile(g, c); extra?.(g, k & 1); }))));
+  const furrows = (g, green) => { const at = (u, v) => iso(u, v, zAt(u, v)); for (let q = 0.06; q < 1; q += 0.166) poly(g, [at(0, q), at(1, q), at(1, q + 0.06), at(0, q + 0.06)], green ? 'rgba(70,95,35,.32)' : 'rgba(140,105,40,.3)'); };
   const P = { house: [null, ...many(5, l => many(4, v => house(l + 1, v)))], ind: {}, road: {}, rail: {}, st: {} };
-  P.ground = [ground(['#4d8cab', '#4a88a7', '#508fae', '#4b8aa9']), ground(['#92b05f', '#8fad5c', '#95b362', '#8cab5a']), ground(['#7c9d55', '#799a52', '#7f9f57', '#779851']), ground(['#a3a08f', '#9d9a8a', '#a8a594', '#9a9787']), ground(['#dccb99', '#d8c794', '#dfcf9e', '#d6c491'])];
+  P.ground = [ground(['#4d8cab', '#4a88a7', '#508fae', '#4b8aa9']), ground(['#92b05f', '#8fad5c', '#95b362', '#8cab5a']), ground(['#7c9d55', '#799a52', '#7f9f57', '#779851']), ground(['#a3a08f', '#9d9a8a', '#a8a594', '#9a9787']), ground(['#dccb99', '#d8c794', '#dfcf9e', '#d6c491']),
+    ground(['#cdb562', '#a3b558', '#c9b05c', '#9db053'], furrows), ground(['#7f8a5a', '#7a8556', '#838d5c', '#778253']), ground(['#a5a68a', '#9fa184', '#a9aa8f', '#9b9d80'])];
+  P.bog = many(4, k => sprite(72, 50, 36, 16, g => { // vattenpölar och tuvor
+    const j = i => ((k * 31 + i * 47) % 19) / 19;
+    for (let i = 0; i < 2; i++) { const [x, y] = iso(0.28 + i * 0.42 + j(i) * 0.12, 0.3 + j(i + 2) * 0.42); g.fillStyle = '#56707a'; g.beginPath(); g.ellipse(x, y, 7 + j(i + 4) * 5, 3 + j(i + 4) * 2, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(190,215,220,.5)'; g.beginPath(); g.ellipse(x - 1.5, y - 0.6, 3.5, 1, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 6; i++) { const [x, y] = iso(0.12 + j(i * 3 + 1) * 0.76, 0.12 + j(i * 5 + 2) * 0.76); g.strokeStyle = i % 2 ? '#b09a4f' : '#5f6d3a'; g.lineWidth = 1; g.beginPath(); for (const a of [-2, 0, 2]) { g.moveTo(x, y); g.lineTo(x + a, y - 5 - j(i) * 3); } g.stroke(); }
+  }));
+  P.rock = many(4, k => sprite(72, 54, 36, 18, g => { // släta hällar och block
+    const j = i => ((k * 23 + i * 41) % 17) / 17;
+    for (let i = 0; i < 4 - (k & 1); i++) { const [x, y] = iso(0.2 + (i % 2) * 0.45 + j(i) * 0.16, 0.2 + (i >> 1) * 0.45 + j(i + 4) * 0.16), w = 5 + j(i + 7) * 6, h = 3 + j(i + 9) * 6;
+      poly(g, [[x - w, y], [x - w * 0.5, y - h], [x + w * 0.3, y - h * 1.1], [x + w * 0.1, y + w * 0.3]], '#b9b6a6'); poly(g, [[x + w * 0.3, y - h * 1.1], [x + w, y - h * 0.2], [x + w * 0.75, y + w * 0.12], [x + w * 0.1, y + w * 0.3]], '#87857a'); }
+  }));
   P.shore = many(4, d => sprite(72, 40, 36, 4, g => { const q = [[0, 0, 1, 0.16], [0.84, 0, 1, 1], [0, 0.84, 1, 1], [0, 0, 0.16, 1]][d]; flat(g, ...q, 'rgba(205,232,235,.5)'); const r = [[0, 0, 1, 0.07], [0.93, 0, 1, 1], [0, 0.93, 1, 1], [0, 0, 0.07, 1]][d]; flat(g, ...r, 'rgba(240,248,244,.75)'); }));
   P.forest = many(8, k => sprite(80, 80, 40, 44, g => {
     const j = i => ((k * 37 + i * 53) % 17) / 17, pos = [[0.25, 0.22], [0.72, 0.28], [0.3, 0.7], [0.78, 0.75]];

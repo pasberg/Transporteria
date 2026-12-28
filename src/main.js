@@ -1,4 +1,4 @@
-import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX } from './data.js';
+import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX } from './data.js';
 import { createWorld, serialize, deserialize, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { Renderer } from './render.js';
@@ -65,6 +65,8 @@ function updateHover() {
     const p = tool === 'level' ? sim.planLevel(S, anchor, hover) : tool === 'siding' ? sim.planSiding(S, anchor, hover) : sim.planBuild(S, tool, anchor, hover);
     if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money, top: tool === 'level' }; hint(`${p.tiles.length} rutor, ${kr(p.cost)}${p.wagons ? `. Rymmer tåg med upp till ${p.wagons} ${p.wagons > 1 ? 'vagnar' : 'vagn'}` : ''}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); }
     else { ui.bad = true; hint(p.msg, true); }
+  } else if (tool === 'road' || tool === 'rail') {
+    const t = S.terrain[hover]; if (!S.occ[hover] && !S[tool][hover]) hint(`${TERRAIN_NAME[t]}: ${kr(sim.tileCost(S, tool, hover))} per ruta`);
   } else if (tool.startsWith('tun')) {
     const p = sim.planTunnel(S, kindOf(tool), hover); ui.bad = !p.ok;
     if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money }; hint(`Tunnel på ${p.tiles.length} rutor, ${kr(p.cost)}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); } else hint(p.msg);
@@ -164,8 +166,21 @@ const refresh = () => { hud(); if (panel) renderPanel(); };
 const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const holdName = v => [...new Set(v.cargos)].map(c => CARGO[c].name).join(', ');
 const status = v => v.orders.length < 2 ? 'Saknar rutt' : v.stopped ? 'Stoppad' : v.lost ? 'Hittar ingen väg' : (v.state === 'load' ? 'Lastar vid ' : v.held === 'gate' ? 'Väntar vid bommar, på väg till ' : v.held === 'light' ? 'Väntar på grönt ljus, på väg till ' : v.held === 'car' ? 'Står i kö till ' : v.since ? 'Väntar på ledigt spår till ' : 'På väg till ') + sim.byId(S.stations, v.orders[v.cur]).name;
+const tons = (n, c) => (n === 1 ? '1 ' : num(n) + ' ') + CARGO[c].unit;
+const perTon = c => (CARGO[c].cost ? `${kr(CARGO[c].cost)} per ton` : 'Gratis');
+const rate = n => n.toLocaleString('sv-SE') + ' kr';
+/** Vad en full last kostar och ger på rutten som håller på att väljas. */
+function estimate(b, m) {
+  const st = b.orders.map(id => sim.byId(S.stations, id)).filter(Boolean), out = [];
+  for (const c of new Set(b.cargos)) {
+    const a = st.find(s => !b.drop.includes(s.id) && s.cat.supply.includes(c)), z = a && st.find(s => s !== a && !b.drop.includes(s.id) && s.cat.accept.includes(c)); if (!z) continue;
+    const n = b.kind === 'rail' ? b.cargos.filter(q => q === c).length * WAGON.cap(c) : m.cap, buyFor = n * CARGO[c].cost, pay = sim.payment(S, c, n, a.i, z.i, 0);
+    out.push(row(cargo(c) + ` <span class="mute">${tons(n, c)}</span>`, signed(pay - buyFor)) + (buyFor ? `<p class="mute">Köps för ${kr(buyFor)}, ger ${kr(pay)} vid leverans.</p>` : ''));
+  }
+  return out.length ? '<h3>En full last ger</h3>' + out.join('') : '';
+}
 const V = {
-  tile() { const i = panel.i; return `<h2>${S.road[i] ? 'Väg' : S.rail[i] ? 'Järnväg' : TERRAIN_NAME[S.terrain[i]]}${S.portal[i] ? ' i tunnel' : ''}</h2><p class="mute">${S.road[i] || S.rail[i] ? 'Byggd av ditt bolag.' : S.terrain[i] === 0 ? 'Vägar och spår över vatten byggs som broar och kostar sex gånger så mycket.' : 'Fri mark att bygga på.'}</p>`; },
+  tile() { const i = panel.i; return `<h2>${S.road[i] ? 'Väg' : S.rail[i] ? 'Järnväg' : TERRAIN_NAME[S.terrain[i]]}${S.portal[i] ? ' i tunnel' : ''}</h2><p class="mute">${S.road[i] || S.rail[i] ? 'Byggd av ditt bolag.' : S.terrain[i] === 0 ? 'Vägar och spår över vatten byggs som broar.' : 'Fri mark att bygga på.'}</p>${S.road[i] || S.rail[i] || S.occ[i] ? '' : `<h3>Kostnad per ruta här</h3>${row('Väg', kr(sim.tileCost(S, 'road', i)))}${row('Järnväg', kr(sim.tileCost(S, 'rail', i)))}`}`; },
   town() {
     const t = sim.byId(S.towns, panel.id), rec = c => t.recv[c] !== undefined && S.day - t.recv[c] < 60, g = sim.growthRate(S, t) / (1 + Math.sqrt(t.pop) / 25), pace = g < 0.01 ? '<span class="neg">Står nästan still</span>' : g < 0.12 ? 'Måttlig' : g < 0.2 ? 'Snabb' : 'Mycket snabb';
     return `<h2>${esc(t.name)}</h2><p class="mute">${sim.townKind(t)} med ${num(t.pop)} invånare i ${t.houses.length} hus</p>${t.hist.length > 1 ? row('Tillväxt senaste året', '+' + num(t.pop - t.hist[0])) : ''}${row('Tillväxttakt', pace)}
@@ -176,6 +191,7 @@ const V = {
     const o = sim.byId(S.industries, panel.id), D = INDUSTRY[o.type]; let h = `<h2>${esc(o.name)}</h2>`;
     if (D.out) h += row(cargo(D.out), `${o.prod} ton/månad`) + row('Väntar på hämtning', `${num(Math.floor(o.stock[D.out] || 0))} av ${STOCK_MAX} ton`);
     else { h += '<h3>Behöver</h3>' + Object.entries(D.recipe.in).map(([c, q]) => row(cargo(c) + (Object.keys(D.recipe.in).length > 1 ? ` <span class="mute">${q} del${q > 1 ? 'ar' : ''}</span>` : ''), num(o.input[c] || 0) + ' ton i lager')).join('') + '<h3>Tillverkar</h3>' + Object.keys(D.recipe.out).map(c => row(cargo(c), `${num(Math.floor(o.stock[c] || 0))} av ${STOCK_MAX} ton`)).join(''); }
+    h += row('Inköpspris', perTon(D.out || Object.keys(D.recipe.out)[0]));
     h += row('Förra månaden', `${num(o.last.moved)} av ${num(o.last.made)} ton hämtat`);
     const out = D.out || Object.keys(D.recipe.out)[0], dst = S.industries.filter(q => INDUSTRY[q.type].recipe?.in[out]);
     h += `<h3>${CARGO[out].name} tas emot av</h3>` + (dst.length ? dst.map(q => [Math.hypot(q.x - o.x, q.y - o.y), q]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([d, q]) => `<div class="row"><span>${esc(q.name)}</span><button data-a="go" data-i="${q.y * S.size + q.x}">${Math.round(d)} rutor</button></div>`).join('') : '<p>Alla byar, vid en hållplats nära minst tre hus.</p>');
@@ -183,7 +199,7 @@ const V = {
   },
   station() {
     const s = sim.byId(S.stations, panel.id); if (!s) return null; const vs = S.vehicles.filter(v => v.orders.includes(s.id)), has = c => (c === 'pass' || c === 'post' ? s.wait[c] : s.cat.inds.reduce((a, id) => a + (sim.byId(S.industries, id).stock[c] || 0), 0));
-    return `<h2>${esc(s.name)}</h2><p class="mute">${s.kind === 'road' ? 'Hållplats' : 'Järnvägsstation'}</p><h3>Att hämta</h3>${s.cat.supply.map(c => row(cargo(c), `${num(has(c))} ${CARGO[c].unit}`)).join('') || '<p class="mute">Ingen industri eller bebyggelse inom räckhåll.</p>'}
+    return `<h2>${esc(s.name)}</h2><p class="mute">${s.kind === 'road' ? 'Hållplats' : 'Järnvägsstation'}</p><h3>Att hämta</h3>${s.cat.supply.map(c => row(cargo(c), `${num(has(c))} ${CARGO[c].unit}${CARGO[c].cost ? `, ${kr(CARGO[c].cost)} per ton` : ''}`)).join('') || '<p class="mute">Ingen industri eller bebyggelse inom räckhåll.</p>'}
     ${s.lots.some(l => l.n >= 1) || s.xin?.length ? `<h3>Omlastning</h3>${s.lots.filter(l => l.n >= 1).map(l => row(cargo(l.c), `${num(Math.floor(l.n))} av ${TRANSFER_MAX[s.kind]} ${CARGO[l.c].unit}`)).join('') || '<p class="mute">Inget gods väntar just nu.</p>'}` : ''}${s.links?.length ? `<p class="mute">Delar omlastningsgods med ${s.links.map(id => esc(sim.byId(S.stations, id)?.name)).join(' och ')}.</p>` : ''}
     <h3>Tar emot</h3><p>${list(s.cat.accept)}</p><h3>Fordon hit</h3>${vs.map(vehBtn).join('') || '<p class="mute">Inga ännu.</p>'}<div class="btns"><button class="pri" data-a="buyHere">Köp fordon härifrån</button></div>`;
   },
@@ -198,7 +214,7 @@ const V = {
   },
   fleet() { return `<h2>Mina fordon</h2><p class="mute">${S.vehicles.length} fordon. Vinst i år visas till höger.</p>${S.vehicles.map(vehBtn).join('') || '<p>Du har inga fordon ännu. Bygg två hållplatser med väg emellan och köp sedan ett fordon.</p>'}<div class="btns"><button class="pri" data-a="buy">Köp fordon</button></div>`; },
   money() {
-    const L = S.ledger.slice(-3).reverse(), C = [['frakt', 'Fraktintäkter'], ['drift', 'Fordonsdrift'], ['underhall', 'Underhåll'], ['ranta', 'Ränta'], ['bygge', 'Byggen'], ['fordon', 'Fordonsköp']];
+    const L = S.ledger.slice(-3).reverse(), C = [['frakt', 'Leveranser'], ['inkop', 'Godsinköp'], ['drift', 'Fordonsdrift'], ['underhall', 'Underhåll'], ['ranta', 'Ränta'], ['bygge', 'Byggen'], ['fordon', 'Fordonsköp']];
     return `<h2>Ekonomi</h2><table><tr><th>kr</th>${L.map(l => `<th>${l.year}</th>`).join('')}</tr>${C.map(([k, n]) => `<tr><td>${n}</td>${L.map(l => `<td>${num(l[k] || 0)}</td>`).join('')}</tr>`).join('')}<tr class="sum"><td>Resultat</td>${L.map(l => { const s = C.reduce((a, [k]) => a + (l[k] || 0), 0); return `<td class="${s < 0 ? 'neg' : 'pos'}">${num(s)}</td>`; }).join('')}</tr></table>
     <h3>Lån</h3>${row('Skuld, 5 % ränta per år', kr(S.loan))}<div class="btns"><button data-a="loan">Låna 100 000</button><button data-a="repay" ${S.loan ? '' : 'disabled'}>Amortera 100 000</button></div>
     <h3>Levererat totalt</h3>${Object.entries(S.delivered).map(([c, n]) => row(cargo(c), `${num(n)} ${CARGO[c].unit}`)).join('') || '<p class="mute">Inget ännu.</p>'}`;
@@ -207,6 +223,9 @@ const V = {
     const F = S.flags, step = (ok, t) => `<li><span>${ok ? '<b class="pos">✓</b>' : '○'} ${t}</span></li>`;
     return `<h2>Kom igång</h2><ol class="stops">${step(F.station >= 1, 'Bygg en hållplats vid ett skogsbruk eller en gruva')}${step(F.station >= 2, 'Bygg en till vid industrin som tar emot godset')}${step(F.road || F.rail, 'Dra en väg mellan hållplatserna')}${step(F.vehicle, 'Köp en lastbil och välj rutten')}${step(Object.keys(F).some(k => k.startsWith('d_')), 'Få betalt för första leveransen')}${step(F.d_virke || F.d_stal || F.d_mat || F.d_bransle, 'Frakta en förädlad vara vidare')}${step(F.d_varor, 'Leverera varor från en fabrik till en by')}</ol>
     <p class="mute">Klicka på en industri för att se vart godset ska. Längre sträckor ger mer betalt per ton.</p><h3>Vad blir till vad</h3>${Object.values(INDUSTRY).filter(d => d.recipe).map(d => `<p><b>${d.name}:</b> ${Object.keys(d.recipe.in).map(cargo).join(' + ')} → ${Object.keys(d.recipe.out).map(cargo).join('')}</p>`).join('')}
+    <h3>Vad godset kostar</h3><p>Du köper godset när det lastas och får tillbaka priset plus frakt när det levereras. Dyrare gods ger mer betalt per ruta. Är kassan tom köps godset på kredit. Priserna gäller per ton.</p>
+    <table><tr><th>Gods</th><th>Inköp</th><th>Frakt per ruta</th></tr>${Object.keys(CARGO).filter(c => CARGO[c].cost).sort((a, b) => CARGO[a].cost - CARGO[b].cost).map(c => `<tr><td>${cargo(c)}</td><td>${kr(CARGO[c].cost)}</td><td>${rate(CARGO[c].rate)}</td></tr>`).join('')}</table>
+    <h3>Vad marken kostar</h3><table><tr><th>Mark</th><th>Väg</th><th>Järnväg</th></tr>${LAND.map(t => `<tr><td>${TERRAIN_NAME[t]}</td><td>${kr(PRICE.road * PRICE.terrain[TERRAIN[t]])}</td><td>${kr(PRICE.rail * PRICE.terrain[TERRAIN[t]])}</td></tr>`).join('')}</table><p class="mute">Priset gäller per ruta. I en sluttning kostar det ${Math.round((PRICE.slope - 1) * 100)} % mer.</p>
     <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
     <h3>Omlastning</h3><p>Välj Omlasta vid ett stopp när du köper fordon. Godset lagras där tills ett annat fordon hämtar det, även från en station högst tre rutor bort. Betalningen kommer när godset når mottagaren.</p>
     <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa.</p>
@@ -224,11 +243,13 @@ const V = {
     }
     const warn = b.orders.length > 1 && b.cargos.length ? sim.checkRoute(S, b.kind, b.orders, b.cargos, b.drop) : [], cost = sim.vehiclePrice(b.model, b.cargos) * b.count;
     h += warn.map(w => `<div class="note bad">${esc(w)}</div>`).join('');
+    if (!e && !warn.length) h += estimate(b, m);
     const ok = b.orders.length > 1 && new Set(b.orders).size > 1 && b.cargos.length;
     return h + `<div class="btns"><button class="pri" data-a="${e ? 'saveOrders' : 'doBuy'}" ${ok && (e || cost <= S.money) ? '' : 'disabled'}>${e ? 'Spara rutt' : 'Köp för ' + kr(cost)}</button><button data-a="cancel">Avbryt</button></div>`;
   },
 };
 const vehBtn = v => `<button class="veh" data-a="veh" data-i="${v.id}"><span>${esc(v.name)}<small>${esc(holdName(v))}. ${esc(status(v))}</small></span>${signed(v.year)}</button>`;
+const LAND = TERRAIN.map((_, t) => t).sort((a, b) => PRICE.terrain[TERRAIN[a]] - PRICE.terrain[TERRAIN[b]]);
 let lastHtml = '';
 function renderPanel() {
   const el = $('#panel'); let h = panel && V[panel.type]();

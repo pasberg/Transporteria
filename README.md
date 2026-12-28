@@ -11,6 +11,8 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
+- Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
+- Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.
 - Biltrafik med köer, trafikljus, bommar vid plankorsningar och ortsbor som kör egna bilar.
 - Tunnlar för väg och järnväg, och ett verktyg som planar ut mark.

@@ -45,7 +45,7 @@ test('lastbilslinje: betalt, förädling och vinst', () => {
   assert.ok(mill.stock.virke > 50);
   const L = S.ledger[0];
   console.log('lastbil: intäkt', L.frakt | 0, 'drift', L.drift | 0, 'bygge', L.bygge | 0, 'avstånd', sim.manhattan(S, S.stations[0].i, S.stations[1].i));
-  assert.ok(L.frakt > -L.drift, 'linjen ska gå med vinst');
+  assert.ok(L.frakt + L.inkop > -L.drift, 'linjen ska gå med vinst efter godsinköp');
 });
 
 test('tåg med blandade vagnar mellan två byar', () => {

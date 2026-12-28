@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, serialize, deserialize, shapeOf } from '../src/world.js';
+import { CARGO } from '../src/data.js';
 import * as sim from '../src/sim.js';
 
 function flat(size = 64) { // tom, platt värld
@@ -73,7 +74,7 @@ test('omlastning: lastbil till tåg med full betalning vid målet', () => {
   day(S, 250); assert.ok(x.lots[0].n <= 200 && x.lots[0].n > 100, 'lagret fylls men blir inte överfullt'); assert.equal(S.ledger[0].frakt, undefined);
   sim.buyVehicle(S, 'lok1', Array(4).fill('timmer'), [y.id, z.id], true);
   day(S, 400); assert.ok(S.delivered.timmer >= 160); assert.ok((mill.stock.virke || 0) > 50);
-  const perTon = (S.ledger[0].frakt + (S.ledger[1]?.frakt || 0)) / S.delivered.timmer, full = sim.manhattan(S, m.i, z.i) * 6;
+  const perTon = (S.ledger[0].frakt + (S.ledger[1]?.frakt || 0)) / S.delivered.timmer, full = CARGO.timmer.cost + sim.manhattan(S, m.i, z.i) * CARGO.timmer.rate;
   assert.ok(perTon > full * 0.3 && perTon <= full * 1.01, `${perTon} av ${full}`);
   assert.ok(S.vehicles.every(v => v.year + v.lastYear > 0), 'alla i kedjan går med vinst');
 });

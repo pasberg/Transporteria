@@ -1,4 +1,4 @@
-import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, HOUSE_POP } from './data.js';
+import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, FIELD, BOG, ROCK, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
 import { growTown, refreshStations, upgradeSave } from './sim.js';
@@ -158,9 +158,35 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
       break;
     }
   }
+  varyLand(S);
   S.events = [];
   refreshStations(S);
   return S;
+}
+
+/** Åkrar, myrar och hällmark. Egen slumpserie, så att orter och industrier ligger kvar där de alltid legat för ett visst namn. */
+function varyLand(S) {
+  const n = S.size, N = n * n, R = { rs: hashSeed(S.seed + '/mark') }, { base, slope } = shapeOf(S);
+  const wet = fbm(R, n, Math.max(4, Math.round(n / 14)), 3), bare = fbm(R, n, Math.max(4, Math.round(n / 11)), 3), wq = quantile(wet, 0.83), bq = quantile(bare, 0.87);
+  const near = new Uint8Array(N); // hällmark är vanligast runt bergen
+  for (let i = 0; i < N; i++) if (S.terrain[i] === MOUNTAIN) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) { const x = i % n + a, y = (i / n | 0) + b; if (x >= 0 && y >= 0 && x < n && y < n) near[y * n + x] = 1; }
+  const free = i => !S.occ[i] && !S.road[i], open = i => free(i) && (S.terrain[i] === GRASS || S.terrain[i] === FOREST);
+  for (let i = 0; i < N; i++) if (open(i)) {
+    if (bare[i] > bq - (near[i] ? 0.1 : 0)) S.terrain[i] = ROCK;
+    else if (wet[i] > wq && base[i] <= 2 && !slope[i]) S.terrain[i] = BOG;
+  }
+  for (const o of S.industries) if (o.type === 'bondgard') for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) { // odlingsbar mark runt gårdarna
+    const x = o.x + a, y = o.y + b, i = y * n + x; if (x >= 0 && y >= 0 && x < n && y < n && Math.hypot(a, b) <= 6.5 && (S.terrain[i] === ROCK || S.terrain[i] === BOG)) S.terrain[i] = GRASS;
+  }
+  const fields = (x, y, r, share) => { // åkerlappar på två gånger tre rutor
+    for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) {
+      const u = x + a, v = y + b, i = v * n + u; if (u < 1 || v < 1 || u >= n - 1 || v >= n - 1 || Math.hypot(a, b) > r + 0.5) continue;
+      const k = hashSeed(`${S.seed}/${u >> 1}/${v / 3 | 0}`);
+      if (free(i) && S.terrain[i] === GRASS && (k >>> 8) % 100 < share) { S.terrain[i] = FIELD; S.shade[i] = k & 255; }
+    }
+  };
+  for (const o of S.industries) if (o.type === 'bondgard') fields(o.x, o.y, 6, 75);
+  for (const t of S.towns) fields(t.x, t.y, 9, 32);
 }
 
 /** Lagerrutan bredvid en industri, där färdigt gods syns. */
