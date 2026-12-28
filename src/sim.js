@@ -43,9 +43,10 @@ class Heap {
 const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
 
 /** Billigaste sträckning mellan två rutor. Undviker hus och korsar det andra nätet bara rakt över. */
-export function planBuild(S, kind, a, b) {
+export function planBuild(S, kind, a, b, avoid) {
   const oth = S[other(kind)], net = S[kind];
   const blocked = new Set(S.stations.filter(s => s.kind !== kind).map(s => s.i));
+  if (avoid) for (const i of avoid) blocked.add(i);
   if (!usable(S, kind, a, blocked) || !usable(S, kind, b, blocked)) return fail('Platsen är upptagen.');
   const g = new Float32Array(net.length).fill(Infinity), from = new Int8Array(net.length).fill(-1), done = new Uint8Array(net.length);
   const heap = new Heap(); g[a] = 0; heap.push(0, a);
@@ -73,14 +74,72 @@ export function planBuild(S, kind, a, b) {
 }
 export function build(S, kind, a, b) {
   if (a === b) return fail('Dra till en annan ruta.');
-  const p = planBuild(S, kind, a, b);
+  return lay(S, kind, planBuild(S, kind, a, b));
+}
+function lay(S, kind, p) {
   if (!p.ok) return p;
   if (p.cost > S.money) return fail('Du har inte råd.');
   if (kind === 'road') for (const i of p.tiles) if (!S.road[i] && !S.own[i]) S.own[i] = 1;
   p.dirs.forEach((d, k) => link(S, kind, p.tiles[k], d));
   for (const i of p.tiles) if (S.terrain[i] === 2) S.terrain[i] = GRASS;
+  if (kind === 'rail') for (const i of p.tiles) if (S.sig[i] && !straight(S, i)) S.sig[i] = 0; // en signal kan inte stå i en växel
   if (p.cost) book(S, 'bygge', -p.cost);
   S.netv[kind]++; S.flags[kind] = true;
+  return p;
+}
+
+// --- Signaler och mötesspår ---
+const straight = (S, i) => S.rail[i] === 5 || S.rail[i] === 10;
+const canSignal = (S, i) => straight(S, i) && !S.road[i] && !stationAt(S, i);
+/** Sätter en signal, vänder den vid nästa klick och tar bort den vid det tredje. */
+export function toggleSignal(S, i) {
+  if (!S.rail[i]) return fail('Signaler sätts på järnvägsspår.');
+  if (!canSignal(S, i)) return fail('Signalen måste stå på rakt spår, inte i en växel, korsning, kurva eller station.');
+  const d = S.rail[i] === 5 ? 0 : 1; // norr eller öster först
+  if (!S.sig[i]) { if (S.money < PRICE.signal) return fail('Du har inte råd.'); S.sig[i] = d + 1; book(S, 'bygge', -PRICE.signal); }
+  else S.sig[i] = S.sig[i] === d + 1 ? d + 3 : 0;
+  S.netv.rail++;
+  return { ok: true, state: S.sig[i] };
+}
+const SPACING = 7; // rutor mellan signaler, rymmer det längsta tåget
+/** Var signalerna ska stå för tåg som kör genom rutorna T (från och med in- till och med utfartsväxeln). */
+function signalSpots(S, T, mask) {
+  const out = []; let next = T.length - 2;
+  for (let k = T.length - 2; k >= 1; k--) if (k <= next && (k >= SPACING || !out.length) && mask(T[k], k)) { out.push([T[k], k]); next = k - SPACING; }
+  return out;
+}
+const dirTo = (S, a, b) => [0, 1, 2, 3].find(d => neighbor(S, a, d) === b);
+/** Planerar ett parallellt spår mellan två rutor på samma spår, med enkelriktade signaler. */
+export function planSiding(S, a, b) {
+  if (!S.rail[a] || !S.rail[b]) return fail('Dra längs ett spår som redan finns.');
+  const mid = findPath({ ...S, sig: null }, 'rail', a, b);
+  if (!mid) return fail('Rutorna sitter inte ihop med spår.');
+  const old = [a, ...mid];
+  if (old.length < 5) return fail('Dra en längre sträcka, minst fem rutor.');
+  const inner = old.slice(1, -1);
+  if (inner.some(i => stationAt(S, i))) return fail('Dra högst från en station till nästa.');
+  if (inner.some(i => ![3, 5, 6, 9, 10, 12].includes(S.rail[i]))) return fail('Det får inte finnas växlar på sträckan.');
+  const rails = new Set(); for (let i = 0; i < S.rail.length; i++) if (S.rail[i] && i !== a && i !== b) rails.add(i);
+  const p = planBuild(S, 'rail', a, b, rails);
+  if (!p.ok || p.tiles.length > old.length * 1.6 + 8) return fail('Det finns inte plats för ett spår bredvid.');
+  // Vänstertrafik, som på svensk järnväg
+  const x = i => i % S.size, y = i => i / S.size | 0, avg = (T, f) => T.reduce((s, i) => s + f(i), 0) / T.length;
+  const right = (x(b) - x(a)) * (avg(p.tiles, y) - avg(old, y)) - (y(b) - y(a)) * (avg(p.tiles, x) - avg(old, x)) > 0;
+  const oldRun = right ? old : [...old].reverse(), newRun = right ? [...p.tiles].reverse() : p.tiles;
+  const isStraight = (T, k) => Math.abs(T[k + 1] - T[k - 1]) === 2 || Math.abs(T[k + 1] - T[k - 1]) === 2 * S.size;
+  const runs = [oldRun, newRun].map(T => ({ T, spots: signalSpots(S, T, (i, k) => isStraight(T, k) && !S.road[i]) }));
+  if (runs.some(r => !r.spots.length)) return fail('Sträckan saknar rakt spår för signaler.');
+  const wagons = Math.min(...runs.map(r => (stationAt(S, r.T[0]) ? 12 : Math.floor((r.spots[0][1] - 1.35) / 0.45) + 1)));
+  if (wagons < 1) return fail('Dra en längre sträcka så att ett tåg får plats.');
+  const n = runs.reduce((s, r) => s + r.spots.length, 0);
+  return { ...p, cost: p.cost + n * PRICE.signal, signals: runs, inner, wagons: Math.min(12, wagons) };
+}
+export function buildSiding(S, a, b) {
+  const p = planSiding(S, a, b), r = lay(S, 'rail', p);
+  if (!r.ok) return r;
+  for (const i of p.inner) S.sig[i] = 0;
+  for (const { T, spots } of p.signals) for (const [i, k] of spots) S.sig[i] = dirTo(S, i, T[k + 1]) + 1;
+  S.netv.rail++; S.flags.siding = true;
   return p;
 }
 
@@ -146,24 +205,26 @@ export function demolish(S, i) {
     S.stations = S.stations.filter(s => s !== st);
     for (const v of S.vehicles) {
       const cur = v.orders[v.cur]; v.orders = v.orders.filter(o => o !== st.id);
-      v.cur = Math.max(0, v.orders.indexOf(cur)); if (v.state === 'load') v.state = 'move'; v.path = null; v.netv = -1;
+      v.cur = Math.max(0, v.orders.indexOf(cur)); if (v.state === 'load') { v.state = 'move'; v.path = null; v.clr = 0; } v.netv = -1;
     }
   }
   const clear = kind => { for (let d = 0; d < 4; d++) if (S[kind][i] & (1 << d)) S[kind][neighbor(S, i, d)] &= ~(1 << opp(d)); S[kind][i] = 0; S.netv[kind]++; };
-  if (S.rail[i]) clear('rail');
+  if (S.rail[i]) { clear('rail'); S.sig[i] = 0; }
   if (own) { clear('road'); S.own[i] = 0; }
   book(S, 'bygge', -PRICE.demolish); refreshStations(S);
   return { ok: true };
 }
 
 // --- Fordon ---
-export function findPath(S, kind, a, b) {
+/** Kortaste vägen. Tåg följer enkelriktade signaler. notTo = ruta som första steget inte får gå till. */
+export function findPath(S, kind, a, b, notTo = -1) {
   if (a === b) return [];
-  const net = S[kind], prev = new Int8Array(net.length).fill(-1), q = [a]; prev[a] = 9;
+  const sig = kind === 'rail' ? S.sig : null, net = S[kind], prev = new Int8Array(net.length).fill(-1), q = [a]; prev[a] = 9;
   for (let k = 0; k < q.length; k++) for (let d = 0; d < 4; d++) {
     if (!(net[q[k]] & (1 << d))) continue;
     const n = neighbor(S, q[k], d);
-    if (prev[n] !== -1) continue;
+    if (prev[n] !== -1 || (k === 0 && n === notTo)) continue;
+    if (sig && ((sig[n] && sig[n] !== d + 1) || (sig[q[k]] && sig[q[k]] !== d + 1))) continue;
     prev[n] = d;
     if (n === b) { const p = []; for (let c = b; c !== a; c = neighbor(S, c, opp(prev[c]))) p.unshift(c); return p; }
     q.push(n);
@@ -178,7 +239,7 @@ export function vehiclePrice(modelId, wagons) {
 export function checkRoute(S, kind, orders, cargos) {
   const w = [], st = orders.map(id => byId(S.stations, id));
   if (orders.length < 2) return ['Välj minst två hållplatser.'];
-  st.forEach((s, k) => { const n = st[(k + 1) % st.length]; if (s !== n && !findPath(S, kind, s.i, n.i) && !(st.length === 2 && k === 1)) w.push(`${kind === 'road' ? 'Ingen väg' : 'Inget spår'} mellan ${s.name} och ${n.name}.`); });
+  st.forEach((s, k) => { const n = st[(k + 1) % st.length]; if (s === n || findPath(S, kind, s.i, n.i)) return; const back = kind === 'rail' && findPath({ ...S, sig: null }, kind, s.i, n.i); if (!back && st.length === 2 && k === 1) return; w.push(back ? `Signalerna stoppar tåg från ${s.name} till ${n.name}.` : `${kind === 'road' ? 'Ingen väg' : 'Inget spår'} mellan ${s.name} och ${n.name}.`); });
   for (const c of new Set(cargos)) {
     const sup = st.filter(s => s.cat.supply.includes(c)), acc = st.filter(s => s.cat.accept.includes(c));
     if (!sup.length) w.push(`Ingen hållplats på rutten lämnar ${CARGO[c].name.toLowerCase()}.`);
@@ -202,7 +263,7 @@ export function buyVehicle(S, modelId, cargos, orders, full) {
   const v = {
     id: S.nextId++, model: modelId, kind: m.kind, name: `${m.name} ${S.vehicles.filter(x => x.model === modelId).length + 1}`,
     cargos: [...cargos], holds, orders: [...orders], cur: 0, full: !!full, state: 'load', arr: S.day, dwell: 0,
-    trail: [s.i], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, price, year: 0, lastYear: 0,
+    trail: [s.i], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
   };
   S.vehicles.push(v); book(S, 'fordon', -price); S.flags.vehicle = true;
   return { ok: true, vehicle: v };
@@ -210,7 +271,32 @@ export function buyVehicle(S, modelId, cargos, orders, full) {
 export const cloneVehicle = (S, v) => buyVehicle(S, v.model, v.cargos, v.orders, v.full);
 export const sellValue = v => Math.round(v.price * 0.5);
 export function sellVehicle(S, v) { S.vehicles = S.vehicles.filter(x => x !== v); book(S, 'fordon', sellValue(v)); }
-export function setOrders(S, v, orders) { v.orders = [...orders]; v.cur = 0; v.path = null; v.netv = -1; v.lost = false; if (v.state === 'load') v.state = 'move'; }
+export function setOrders(S, v, orders) { v.orders = [...orders]; v.cur = 0; v.netv = -1; v.lost = false; if (v.state === 'load') { v.state = 'move'; v.path = null; v.clr = 0; } }
+
+// --- Tågtrafik: varje tåg äger spåret det står på och det som är reserverat framåt ---
+export const trainLength = v => 0.75 + 0.45 * (v.cargos.length - 1);
+/** Rutor tåget äger. Stationer har gott om sidospår och ägs aldrig av någon. */
+export function ownedTiles(S, v, st = new Set(S.stations.map(s => s.i))) {
+  const last = v.trail.length - 1, rem = trainLength(v) - v.pull, out = [];
+  if (v.pull < trainLength(v) || !st.has(v.trail[last])) for (let k = Math.max(0, Math.round(last + v.p - Math.max(0, rem))); k <= last; k++) if (!st.has(v.trail[k])) out.push(v.trail[k]);
+  if (v.path) for (let k = 0; k < v.clr; k++) if (!st.has(v.path[k])) out.push(v.path[k]);
+  return out;
+}
+/** Reserverar spåret till nästa signal eller station, allt eller inget. */
+function reserve(S, v) {
+  const st = new Set(S.stations.map(s => s.i)), want = new Set(); let n = 0;
+  for (const i of v.path) { n++; if (st.has(i)) break; want.add(i); if (S.sig[i]) break; }
+  for (const o of S.vehicles) if (o !== v && o.kind === 'rail') for (const i of ownedTiles(S, o, st)) if (want.has(i)) return false;
+  v.clr = n; return true;
+}
+const intact = (S, v) => { let a = v.trail[v.trail.length - 1]; for (let k = 0; k < v.clr; k++) { const d = dirTo(S, a, v.path[k]); if (d === undefined || !(S.rail[a] & (1 << d))) return false; a = v.path[k]; } return true; };
+/** Sparfiler från före signalerna: ställ tågen på en station så att inga står på samma spår. */
+export function settleOldTrains(S) {
+  for (const v of S.vehicles) if (v.kind === 'rail' && v.clr === undefined) {
+    const s = byId(S.stations, v.orders[(v.cur + v.orders.length - (v.state === 'load' ? 0 : 1)) % (v.orders.length || 1)]);
+    Object.assign(v, { clr: 0, pull: 99, since: 0, warned: false, p: 0, path: null, netv: -1, sp: 0 }); if (s) v.trail = [s.i];
+  }
+}
 
 export function payment(S, cargo, n, a, b, days) {
   const D = CARGO[cargo], dist = manhattan(S, a, b);
@@ -253,11 +339,14 @@ function load(S, v, s, dt) {
 }
 function stepVehicle(S, v, dt) {
   if (v.stopped || v.orders.length < 2) return;
+  const rail = v.kind === 'rail', len = rail ? trainLength(v) : 0;
   const s = byId(S.stations, v.orders[v.cur]);
   if (v.state === 'load') {
     if (v.dwell === 0) unload(S, v, s);
     v.dwell += dt;
-    if (load(S, v, s, dt)) {
+    if (rail) v.pull = Math.min(99, v.pull + dt * 6); // vagnarna rullar in på stationen
+    if (load(S, v, s, dt) && v.pull >= len) {
+      if (rail) { v.trail = [s.i]; v.pull = 0; v.clr = 0; }
       for (const h of v.holds) if (h.src === s.id) { h.n = Math.floor(h.n + 1e-6); h.day = S.day; if (!h.n) h.src = 0; }
       v.state = 'move'; v.dwell = 0; v.cur = (v.cur + 1) % v.orders.length; v.path = null; v.sp = 0; v.netv = -1;
     }
@@ -269,12 +358,28 @@ function stepVehicle(S, v, dt) {
   while (move > 0) {
     if (v.p === 0) {
       const here = v.trail[v.trail.length - 1];
-      if (v.netv !== S.netv[v.kind]) { v.path = findPath(S, v.kind, here, s.i); v.netv = S.netv[v.kind]; const l = !v.path; if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
+      if (rail && v.clr && v.netv !== S.netv.rail && v.netv !== -1 && !intact(S, v)) v.clr = 0;
+      if (v.netv !== S.netv[v.kind] && !(rail && v.clr)) {
+        const from = rail && v.trail.length > 1 && !stationAt(S, here) ? v.trail[v.trail.length - 2] : -1; // vänd inte ute på linjen i onödan
+        v.path = findPath(S, v.kind, here, s.i, from) || (from >= 0 ? findPath(S, v.kind, here, s.i) : null); v.netv = S.netv[v.kind]; const l = !v.path; if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
       if (v.lost) return;
-      if (!v.path.length) { v.state = 'load'; v.arr = S.day; v.dwell = 0; v.sp = 0; return; }
+      if (rail && v.path.length && !v.clr) {
+        const inSt = v.trail.length > 1 && stationAt(S, here);
+        if (v.pull > 0 && v.pull < len) { v.pull += dt * 6; return; }
+        if (!reserve(S, v)) {
+          if (!v.since) v.since = S.day;
+          if (inSt && !v.pull) v.pull = dt * 6; // väntar på en station: dra in vagnarna från linjen
+          v.sp = 0;
+          if (!v.warned && S.day - v.since > 120) { v.warned = true; S.events.push({ type: 'toast', text: `${v.name} har väntat länge på ledigt spår. Bygg ett mötesspår eller se över signalerna.` }); }
+          return;
+        }
+        if (v.pull) { v.trail = [here]; v.pull = 0; }
+        v.since = 0; v.warned = false;
+      }
+      if (!v.path.length) { v.state = 'load'; if (rail) v.pull = 0;  v.arr = S.day; v.dwell = 0; v.sp = 0; return; }
     }
     const step = Math.min(move, 1 - v.p); v.p += step; move -= step;
-    if (v.p >= 1 - 1e-9) { v.p = 0; v.trail.push(v.path.shift()); if (v.trail.length > 9) v.trail.shift(); }
+    if (v.p >= 1 - 1e-9) { v.p = 0; v.trail.push(v.path.shift()); if (rail) v.clr--; if (v.trail.length > 9) v.trail.shift(); }
   }
 }
 
@@ -375,7 +480,10 @@ export const TICK = 0.05; // dagar
 export function tick(S) {
   const before = Math.floor(S.day);
   S.day += TICK;
-  for (const v of S.vehicles) stepVehicle(S, v, TICK);
+  // Tåg som väntat längst får först chansen till ledigt spår
+  const waiting = S.vehicles.filter(v => v.since).sort((a, b) => a.since - b.since || a.id - b.id);
+  for (const v of waiting) stepVehicle(S, v, TICK);
+  for (const v of S.vehicles) if (!waiting.includes(v)) stepVehicle(S, v, TICK);
   if (Math.floor(S.day) !== before) {
     const m0 = new Date(START_DATE + before * 86400000), m1 = dateOf(S);
     daily(S);

@@ -22,6 +22,8 @@ const TOOLS = [
   ['look', 'Titta', '<path d="M5 3l6 16 2.4-6.6L20 10z"/>', 'Klicka på en by, industri, hållplats eller ett fordon. Dra för att flytta kartan.'],
   ['road', 'Väg', '<path d="M8 3 4 21M16 3l4 18M12 4v3M12 10.5v3M12 17v3"/>', 'Dra från start till mål, eller klicka på start och sedan på mål.'],
   ['rail', 'Järnväg', '<path d="M9 3 5 21M15 3l4 18M7.5 8h9M6.5 13h11M5.6 18h12.8"/>', 'Dra från start till mål, eller klicka på start och sedan på mål.'],
+  ['siding', 'Mötesspår', '<path d="M2 17h20M4 17c4 0 3-9 7-9h2c4 0 3 9 7 9"/>', 'Dra längs ett spår som redan finns. Ett spår till byggs bredvid, med signaler. Dra från station till station för dubbelspår.'],
+  ['signal', 'Signal', '<path d="M12 21v-7M8 21h8M9 3h6v11H9zM12 6.5v.1M12 10.5v.1"/>', 'Klicka på rakt spår. Tåg kan bara passera i pilens riktning. Klicka igen för att vända signalen, en tredje gång för att ta bort den.'],
   ['stRoad', 'Hållplats', '<path d="M6 21V9M4 4h12v6H4zM19 21v-9M16 12h5"/>', 'Placera på en väg eller intill en, nära det du vill hämta eller leverera.'],
   ['stRail', 'Station', '<path d="M3 11 12 4l9 7M5 10v7h14v-7M3 20h18M10 17v-4h4v4"/>', 'Placera på spåret eller intill det, nära det du vill hämta eller leverera.'],
   ['raze', 'Riv', '<path d="M4 20h16M7 20 6 9l5-5 7 4-1 12M9 11l3 3M14 9l-3 6"/>', 'Klicka eller dra över väg, spår och hållplatser som ska bort.'],
@@ -35,6 +37,7 @@ $('#tools').onclick = e => {
   const t = e.target.closest('button')?.dataset.tool; if (!t) return;
   if (t === 'buy') startBuy(); else if (t === 'fleet' || t === 'guide') show({ type: t }); else setTool(t === tool ? 'look' : t);
 };
+const railTool = t => t === 'road' || t === 'rail' || t === 'siding';
 const kindOf = t => (t === 'road' || t === 'stRoad' ? 'road' : 'rail');
 function setTool(t) {
   tool = t; anchor = -1; ui.preview = null; ui.radius = null; ui.bad = false;
@@ -55,9 +58,9 @@ function updateHover() {
   ui.hover = tool === 'look' ? -1 : hover; ui.anchor = anchor; ui.preview = null; ui.bad = false;
   ui.radius = null; ui.pickKind = tool === 'pick' ? buy?.kind : null;
   if (tool === 'look' || hover < 0) { selRadius(); return; }
-  if ((tool === 'road' || tool === 'rail') && anchor >= 0 && hover !== anchor) {
-    const p = sim.planBuild(S, tool, anchor, hover);
-    if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money }; hint(`${p.tiles.length} rutor, ${kr(p.cost)}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); }
+  if (railTool(tool) && anchor >= 0 && hover !== anchor) {
+    const p = tool === 'siding' ? sim.planSiding(S, anchor, hover) : sim.planBuild(S, tool, anchor, hover);
+    if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money }; hint(`${p.tiles.length} rutor, ${kr(p.cost)}${p.wagons ? `. Rymmer tåg med upp till ${p.wagons} ${p.wagons > 1 ? 'vagnar' : 'vagn'}` : ''}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); }
     else { ui.bad = true; hint(p.msg, true); }
   } else if (tool === 'stRoad' || tool === 'stRail') {
     const k = kindOf(tool), c = sim.canStation(S, k, hover); ui.radius = { i: hover, kind: k }; ui.bad = !c.ok;
@@ -75,9 +78,9 @@ map.addEventListener('pointerdown', e => {
   if (!S) return; map.setPointerCapture(e.pointerId); ptr.set(e.pointerId, xy(e)); const [x, y] = xy(e);
   if (ptr.size === 2) { drag = null; anchor = -1; const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; updateHover(); return; }
   hover = R.pickTile(S, x, y);
-  const pan = e.button !== 0 || tool === 'look' || tool === 'pick' || tool.startsWith('st');
+  const pan = e.button !== 0 || tool === 'look' || tool === 'pick' || tool === 'signal' || tool.startsWith('st');
   drag = { x, y, x0: x, y0: y, pan, moved: false, button: e.button, start: hover, had: anchor };
-  if (!pan && (tool === 'road' || tool === 'rail') && anchor < 0) anchor = hover;
+  if (!pan && railTool(tool) && anchor < 0) anchor = hover;
   if (!pan && tool === 'raze') raze(hover);
   updateHover();
 });
@@ -97,10 +100,10 @@ const up = e => {
   const d = drag; drag = null; if (!d || !S || e.type === 'pointercancel') return;
   if (d.button === 2 && !d.moved) return setTool('look');
   if (d.pan) { if (!d.moved && d.button === 0) click(hover, d.x, d.y); return; }
-  if (tool === 'road' || tool === 'rail') {
+  if (railTool(tool)) {
     if (hover === anchor && d.had < 0) return; // första klicket: vänta på målet
     if (hover === anchor || hover < 0) { anchor = -1; return updateHover(); }
-    tell(sim.build(S, tool, anchor, hover)); const end = hover; anchor = -1; updateHover(); if (d.had >= 0) { anchor = end; ui.anchor = end; } refresh();
+    tell(tool === 'siding' ? sim.buildSiding(S, anchor, hover) : sim.build(S, tool, anchor, hover)); const end = hover; anchor = -1; updateHover(); if (d.had >= 0 && tool !== 'siding') { anchor = end; ui.anchor = end; } refresh();
   }
 };
 map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
@@ -111,6 +114,7 @@ function stationNear(i, kind) { const n = S.size; return S.stations.filter(s => 
 function click(i, x, y) {
   if (i < 0) return;
   if (tool === 'stRoad' || tool === 'stRail') { const r = sim.placeStation(S, kindOf(tool), i); if (tell(r)) { toast(`${r.station.name} är klar.`, true); updateHover(); refresh(); } return; }
+  if (tool === 'signal') { tell(sim.toggleSignal(S, i)); return refresh(); }
   if (tool === 'pick') { const s = stationNear(i, buy.kind); if (!s) return toast(buy.kind === 'road' ? 'Klicka på en av dina hållplatser.' : 'Klicka på en av dina järnvägsstationer.'); if (buy.orders[buy.orders.length - 1] !== s.id) buy.orders.push(s.id); return renderPanel(); }
   let best = null, bd = 20;
   for (const v of S.vehicles) { const p = R.pose(S, v); if (!p) continue; const [a, b] = R.toScreen(p.u, p.v, 6), d = Math.hypot(a - x, b - y); if (d < bd) { bd = d; best = v; } }
@@ -125,7 +129,7 @@ addEventListener('keydown', e => {
   if (!S || $('#dlg').open || /INPUT|SELECT/.test(e.target.tagName)) return;
   if (e.key === 'Escape') { if (anchor >= 0) { anchor = -1; updateHover(); } else if (tool !== 'look') { cancelBuy(); setTool('look'); } else show(null); return; }
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return setSpeed(speed ? 0 : lastSpeed); }
-  const n = '123456'.indexOf(e.key); if (n >= 0 && !e.metaKey && !e.ctrlKey) return setTool(TOOLS[n][0]);
+  const n = '12345678'.indexOf(e.key); if (n >= 0 && !e.metaKey && !e.ctrlKey) return setTool(TOOLS[n][0]);
   if (!e.metaKey && !e.ctrlKey) keys.add(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); keys.delete(e.key.toLowerCase()); });
@@ -151,7 +155,7 @@ function show(p) { if (p?.type !== 'buy' && buy) { buy = null; if (tool === 'pic
 const refresh = () => { hud(); if (panel) renderPanel(); };
 const row = (a, b) => `<div class="row"><span>${a}</span><span>${b}</span></div>`;
 const holdName = v => [...new Set(v.cargos)].map(c => CARGO[c].name).join(', ');
-const status = v => v.orders.length < 2 ? 'Saknar rutt' : v.stopped ? 'Stoppad' : v.lost ? 'Hittar ingen väg' : (v.state === 'load' ? 'Lastar vid ' : 'På väg till ') + sim.byId(S.stations, v.orders[v.cur]).name;
+const status = v => v.orders.length < 2 ? 'Saknar rutt' : v.stopped ? 'Stoppad' : v.lost ? 'Hittar ingen väg' : (v.state === 'load' ? 'Lastar vid ' : v.since ? 'Väntar på ledigt spår till ' : 'På väg till ') + sim.byId(S.stations, v.orders[v.cur]).name;
 const V = {
   tile() { const i = panel.i; return `<h2>${S.road[i] ? 'Väg' : S.rail[i] ? 'Järnväg' : TERRAIN_NAME[S.terrain[i]]}</h2><p class="mute">${S.road[i] || S.rail[i] ? 'Byggd av ditt bolag.' : S.terrain[i] === 0 ? 'Vägar och spår över vatten byggs som broar och kostar sex gånger så mycket.' : 'Fri mark att bygga på.'}</p>`; },
   town() {
@@ -194,7 +198,8 @@ const V = {
     const F = S.flags, step = (ok, t) => `<li><span>${ok ? '<b class="pos">✓</b>' : '○'} ${t}</span></li>`;
     return `<h2>Kom igång</h2><ol class="stops">${step(F.station >= 1, 'Bygg en hållplats vid ett skogsbruk eller en gruva')}${step(F.station >= 2, 'Bygg en till vid industrin som tar emot godset')}${step(F.road || F.rail, 'Dra en väg mellan hållplatserna')}${step(F.vehicle, 'Köp en lastbil och välj rutten')}${step(Object.keys(F).some(k => k.startsWith('d_')), 'Få betalt för första leveransen')}${step(F.d_virke || F.d_stal || F.d_mat || F.d_bransle, 'Frakta en förädlad vara vidare')}${step(F.d_varor, 'Leverera varor från en fabrik till en by')}</ol>
     <p class="mute">Klicka på en industri för att se vart godset ska. Längre sträckor ger mer betalt per ton.</p><h3>Vad blir till vad</h3>${Object.values(INDUSTRY).filter(d => d.recipe).map(d => `<p><b>${d.name}:</b> ${Object.keys(d.recipe.in).map(cargo).join(' + ')} → ${Object.keys(d.recipe.out).map(cargo).join('')}</p>`).join('')}
-    <p>Livsmedel, bränsle och varor säljs till byarna. Passagerare och post kan åka inom en by eller mellan byar.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–6 väljer verktyg, mellanslag pausar och Esc avbryter.</p>`;
+    <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
+    <p>Livsmedel, bränsle och varor säljs till byarna. Passagerare och post kan åka inom en by eller mellan byar.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–8 väljer verktyg, mellanslag pausar och Esc avbryter.</p>`;
   },
   buy() {
     const b = buy, e = b.edit, m = sim.modelOf(b.model), wag = b.kind === 'rail', use = useful(); let h = `<h2>${e ? 'Ändra rutt' : 'Köp fordon'}</h2>`;

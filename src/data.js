@@ -50,7 +50,7 @@ export const WAGON = { price: 9000, run: 1200, cap: c => (c === 'pass' ? 40 : c 
 export const PRICE = {
   road: 1000, rail: 2600,
   terrain: { grass: 1, sand: 1, forest: 1.4, mountain: 3, water: 6 },
-  link: 150, demolish: 200,
+  link: 150, demolish: 200, signal: 800,
   station: { road: 6000, rail: 22000 },
   upkeep: { road: 24, rail: 70, stationRoad: 400, stationRail: 1500 }, // per år
   loanStep: 100000, loanMax: 1000000, interest: 0.05,

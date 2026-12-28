@@ -1,7 +1,7 @@
 import { CARGO, WATER, FOREST, MOUNTAIN, RADIUS } from './data.js';
 import { TW, TH, iso, put, useSheet, makeSprites, orientedBox, poly, SMOKE } from './sprites.js';
 import { neighbor } from './world.js';
-import { modelOf } from './sim.js';
+import { modelOf, ownedTiles } from './sim.js';
 
 const kr = n => Math.round(n).toLocaleString('sv-SE');
 export class Renderer {
@@ -52,7 +52,7 @@ export class Renderer {
     if (part.t === 'wagon') { B(0, 0.4, 0.2, 2, part.pax ? 7 : 5, part.pax ? '#7d3b2a' : '#4c5054'); if (part.pax) { B(0, 0.4, 0.195, 7, 9.5, part.cargo); B(0, 0.4, 0.2, 9.5, 11, '#3d3f42'); } else if (part.full) B(0, 0.36, 0.16, 5, 9, part.cargo); }
   }
   parts(S, v) {
-    const m = modelOf(v.model), out = [], add = (t, back, o) => { const p = this.pose(S, v, back); if (p) out.push({ t, pose: p, ...o }); };
+    const m = modelOf(v.model), out = [], add = (t, back, o) => { const b = back && v.pull ? Math.max(0, back - v.pull) : back; if (back && !b) return; const p = this.pose(S, v, b); if (p) out.push({ t, pose: p, ...o }); };
     if (v.kind === 'road') { const h = v.holds[0]; add(h.c === 'pass' ? 'bus' : 'truck', 0, { col: m.color, cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
     else { add(v.model === 'lok1' ? 'loco' : 'loco2', 0, { col: m.color }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.5 + k * 0.45, { cargo: CARGO[c].color, pax: c === 'pass' || c === 'post', full: h.n > h.cap * 0.05 }); }); }
     return out;
@@ -81,6 +81,7 @@ export class Renderer {
       if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(S.rail[i], w, S.road[i] > 0), sx, sy);
     });
     this.overlay(S, ui, g);
+    this.railOwn = new Map(); for (const v of S.vehicles) if (v.kind === 'rail') for (const i of ownedTiles(S, v)) this.railOwn.set(i, v.id);
     // Fordon sorteras in bland husen efter djup
     const bucket = new Map(), addB = (k, f) => { const b = bucket.get(k); b ? b.push(f) : bucket.set(k, [f]); };
     for (const v of S.vehicles) for (const p of this.parts(S, v)) addB(Math.floor(p.pose.u) + Math.floor(p.pose.v), { k: p.pose.u + p.pose.v, p });
@@ -91,6 +92,7 @@ export class Renderer {
       else {
         const s = st.get(i);
         if (s) put(g, P.stS(s.kind, S[s.kind][i]).top, sx, sy);
+        else if (S.sig[i]) this.signal(S, i, x, y, g);
         else if (!S.road[i] && !S.rail[i]) { const t = S.terrain[i], h = S.shade[i]; if (t === FOREST) put(g, P.forest[h & 7], sx, sy); else if (t === MOUNTAIN) put(g, P.mount[this.peak(S, i)], sx, sy); else if (t === 1 && h > 246) put(g, P.forest[h & 7], sx, sy); }
       }
     };
@@ -125,6 +127,16 @@ export class Renderer {
       const h = S.shade[i], r = h / 256; this.pk[i] = (c > 21 && r > 0.72 ? 2 : c > 13 && r > 0.3 ? 1 : 0) * 4 + (h & 3);
     }
     return this.pk[i];
+  }
+  /** Grön när spåret efter signalen är ledigt eller reserverat för tåget som är på väg förbi. */
+  signal(S, i, x, y, g) {
+    const d = S.sig[i] - 1, dx = [0, 1, 0, -1][d], dy = [-1, 0, 1, 0][d], o = this.railOwn.get(neighbor(S, i, d)), green = o === undefined || o === this.railOwn.get(i);
+    const P = (a, b, z = 0) => iso(x + 0.5 + dx * a + dy * b, y + 0.5 + dy * a - dx * b, z); // a framåt, b åt vänster
+    for (const a of [-0.12, 0.12]) poly(g, [P(a + 0.16, 0), P(a, 0.13), P(a - 0.07, 0.13), P(a + 0.09, 0), P(a - 0.07, -0.13), P(a, -0.13)], '#ffd64f');
+    const [px, py] = P(0.1, 0.36);
+    g.fillStyle = '#3b3f42'; g.fillRect(px - 0.9, py - 20, 1.8, 20); g.beginPath(); g.roundRect(px - 4, py - 30, 8, 13, 3); g.fill();
+    g.fillStyle = green ? '#3c4a41' : '#ff5a43'; g.beginPath(); g.arc(px, py - 26.5, 2.4, 0, 7); g.fill();
+    g.fillStyle = green ? '#6df08c' : '#4a3a38'; g.beginPath(); g.arc(px, py - 20.8, 2.4, 0, 7); g.fill();
   }
   houses(S) { // uppslag ruta → hus, byggs om när befolkningen ändras
     const key = S.towns.reduce((a, t) => a + t.pop * 31 + t.houses.length, 0);

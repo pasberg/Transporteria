@@ -10,6 +10,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Fem råvaror, fem förädlande industrier och byar som köper livsmedel, bränsle och varor.
 - Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
+- Tågtrafik med signaler, köer, mötesspår och dubbelspår. Två tåg kan aldrig vara på samma spårsträcka.
 - Ekonomi med drift, underhåll och lån.
 - Sparas automatiskt i webbläsaren varje månad.
 
@@ -44,7 +45,8 @@ Testerna kräver Node 22 eller senare:
 
 ## Kända begränsningar
 
-- Tåg och bilar kör igenom varandra. Det finns inga signaler eller köer på banan.
+- Bilar väntar inte på varandra och stannar inte för tåg i plankorsningar.
+- Stationer har plats för hur många tåg som helst.
 - Gods kan inte lastas om mellan fordon.
 - Spelet kan inte förloras. Går kassan på minus kommer bara en varning.
 - Sparat spel finns bara i den webbläsare där du spelat.

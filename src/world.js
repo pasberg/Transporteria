@@ -1,7 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
-import { growTown, refreshStations } from './sim.js';
+import { growTown, refreshStations, settleOldTrains } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 
@@ -47,7 +47,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
   const S = {
     v: 1, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
-    own: new Uint8Array(N), occ: new Uint8Array(N), // own: 1 spelare, 2 by. occ: 1 hus, 2 industri
+    own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
     towns: [], industries: [], stations: [], vehicles: [], nextId: 1,
     ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [],
   };
@@ -123,7 +123,7 @@ export function link(S, kind, i, d) {
 }
 
 // --- Spara / ladda ---
-const ARR = ['terrain', 'shade', 'road', 'rail', 'own', 'occ'];
+const ARR = ['terrain', 'shade', 'road', 'rail', 'own', 'occ', 'sig'];
 export function serialize(S) {
   const o = { ...S, events: [] };
   for (const k of ARR) { let s = ''; for (const b of S[k]) s += String.fromCharCode(b); o[k] = btoa(s); }
@@ -132,7 +132,8 @@ export function serialize(S) {
 export function deserialize(str) {
   const S = JSON.parse(str);
   if (S.v !== 1) throw new Error('Okänd sparfilsversion');
-  for (const k of ARR) S[k] = Uint8Array.from(atob(S[k]), c => c.charCodeAt(0));
+  for (const k of ARR) S[k] = S[k] === undefined ? new Uint8Array(S.size * S.size) : Uint8Array.from(atob(S[k]), c => c.charCodeAt(0));
+  settleOldTrains(S);
   refreshStations(S);
   return S;
 }
