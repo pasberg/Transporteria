@@ -65,7 +65,7 @@ export const PRICE = {
   link: 150, demolish: 200, signal: 800, slope: 1.4,
   level: 1200, blast: 9000, // per hörn och nivå som flyttas, och per bergruta som sprängs bort
   tunnel: { road: 9000, rail: 20000 }, // per ruta, mot 1 000 och 2 600 på plan mark
-  station: { road: 6000, rail: 22000 },
+  station: { road: 6000, rail: 22000 }, upgrade: { road: [15000, 40000], rail: [60000, 150000] }, // till nivå 2 och 3
   upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, tunnel: 400 }, // per år
   // Egna fabriker: byggpris, årlig drift som andel av priset och vad man får tillbaka vid försäljning
   industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
@@ -74,7 +74,8 @@ export const PRICE = {
 export const STOCK_MAX = 500;                     // färdigt gods per industri
 export const TRANSFER_MAX = { road: 200, rail: 400 }; // omlastningsgods per sort och station
 export const LINK_RADIUS = 3;                     // stationer så här nära delar omlastningsgods
-export const RADIUS = { road: 4, rail: 5 };
+export const RADIUS = { road: [3, 4, 5], rail: [5, 7, 9] }; // räckvidd i rutor åt varje håll på nivå 1, 2 och 3
+export const radiusOf = s => RADIUS[s.kind][(s.lvl || 1) - 1];
 export const WATER = 0, GRASS = 1, FOREST = 2, MOUNTAIN = 3, SAND = 4, FIELD = 5, BOG = 6, ROCK = 7;
 export const TERRAIN = ['water', 'grass', 'forest', 'mountain', 'sand', 'field', 'bog', 'rock'];
 export const TERRAIN_NAME = ['Vatten', 'Gräsmark', 'Skog', 'Berg', 'Strand', 'Åkermark', 'Myr', 'Hällmark'];

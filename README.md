@@ -6,8 +6,12 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 
 ## Spelet
 
-- Kartan kan vridas i steg om 90 grader, hela varvet runt. Byggnaderna är ritade från fyra håll. Ett rutnät kan slås på i toppraden.
+- Kartan kan vridas i steg om 90 grader, hela varvet runt. Byggnaderna är ritade från fyra håll. Rutnät och etiketter på orter, industrier, lager och fordon slås av och på i toppraden.
 - Vägar och järnvägar kan gå rakt och diagonalt.
+- Hållplatser når 3 rutor åt varje håll och stationer 5. Båda kan uppgraderas i två steg, till högst 5 respektive 9 rutor.
+- Åar som rinner från inlandet till sjöar och hav. Orterna bygger egna broar när de växer.
+- En lista över orter och industrier som kan sorteras på storlek eller tillgängligt gods, bokstavsordning och tillväxt.
+- Stopp kan läggas till och tas bort mitt i en rutt utan att fordonet börjar om.
 - Årstider som syns på kartan och påverkar skörd, skogsbruk, resande, post och vägfordonens fart.
 - Egna fabriker och bensinstationer. De är dyra att bygga, men varorna därifrån är gratis att hämta.
 - Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.

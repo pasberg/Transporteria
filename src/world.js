@@ -1,7 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, FIELD, BOG, ROCK, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
-import { growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
+import { Heap, growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 
@@ -64,6 +64,25 @@ function makeHeights(S, h, water) {
   for (let y = m - 1; y >= 0; y--) for (let x = m - 1; x >= 0; x--) lower(y * m + x, x, y, [[1, 0], [1, 1], [0, 1], [-1, 1]]);
 }
 
+/** Åar från inlandet till närmaste sjö eller hav. De söker sig genom låglänt mark, flyter ihop och blir bredare nedströms. */
+function rivers(S, h, water, hi) {
+  const n = S.size, N = n * n, R = { rs: hashSeed(S.seed + '/åar') }, bend = fbm(R, n, Math.max(5, Math.round(n / 9)), 2), want = Math.max(2, Math.round(N / 3300)); S.rivers = 0;
+  for (let k = 0; k < want; k++) {
+    const dist = new Int32Array(N).fill(-1), q = []; for (let i = 0; i < N; i++) if (S.terrain[i] === WATER) { dist[i] = 0; q.push(i); }
+    for (let a = 0; a < q.length; a++) for (let d = 0; d < 4; d++) { const m = neighbor(S, q[a], d); if (m >= 0 && dist[m] < 0) { dist[m] = dist[q[a]] + 1; q.push(m); } }
+    let src = -1, best = 0; for (let t = 0; t < 60; t++) { const i = randInt(R, N), v = dist[i] * (0.7 + rand(R) * 0.6); if (S.terrain[i] !== MOUNTAIN && v > best) { best = v; src = i; } }
+    if (src < 0 || dist[src] < 7) break;
+    const g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), heap = new Heap(); g[src] = 0; heap.push(0, src); let end = -1;
+    while (heap.size) {
+      const c = heap.pop(); if (S.terrain[c] === WATER) { end = c; break; }
+      for (let d = 0; d < 4; d++) { const m = neighbor(S, c, d); if (m < 0) continue; const w = g[c] + 0.4 + 9 * Math.max(0, h[m] - water) / (hi - water) + 7 * Math.abs(bend[m] - 0.5) + (S.terrain[m] === MOUNTAIN ? 25 : 0); if (w < g[m]) { g[m] = w; from[m] = c; heap.push(w, m); } }
+    }
+    if (end < 0) continue; const path = []; for (let i = from[end]; i >= 0; i = from[i]) path.push(i); // från mynningen till källan
+    const wide = path.length > 24 ? path.length * 0.4 : 0; S.rivers++;
+    path.forEach((i, j) => { S.terrain[i] = WATER; if (j < wide) for (const m of [i + 1, i + n]) if (m % n && m < N && S.terrain[m] !== MOUNTAIN) S.terrain[m] = WATER; });
+  }
+}
+
 /** Ungefär hur många byar och industrier en kartstorlek får. */
 export function worldPlan(size) {
   const scale = size * size / (128 * 128);
@@ -108,6 +127,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
     if (land.length > N * 0.55) break;
   }
   for (let i = 0; i < N; i++) S.shade[i] = randInt(S, 256);
+  rivers(S, h, water, hi); land = land.filter(i => S.terrain[i] !== WATER);
   makeHeights(S, h, water);
   const slope = shapeOf(S).slope;
   const onLand = new Uint8Array(N); for (const i of land) onLand[i] = 1;

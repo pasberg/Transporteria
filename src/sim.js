@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, GRASS, HOUSE_POP, START_DATE } from './data.js';
+import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, GRASS, HOUSE_POP, START_DATE } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -37,7 +37,7 @@ export function borrow(S, dir) {
 const fail = msg => ({ ok: false, msg });
 
 // --- Bygga vägar och järnväg ---
-class Heap {
+export class Heap {
   constructor() { this.a = []; }
   push(k, v) { const a = this.a; let i = a.push([k, v]) - 1; while (i) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
   pop() {
@@ -300,8 +300,8 @@ export function buildTunnel(S, kind, a) {
 }
 
 // --- Stationer ---
-export function catchment(S, kind, i) {
-  const r = RADIUS[kind], x = i % S.size, y = i / S.size | 0;
+export function catchment(S, kind, i, lvl = 1) {
+  const r = RADIUS[kind][lvl - 1], x = i % S.size, y = i / S.size | 0;
   const near = (a, b) => Math.abs(a - x) <= r && Math.abs(b - y) <= r;
   const inds = S.industries.filter(o => { const e = sizeOfIndustry(o) - 1; return near(o.x, o.y) || near(o.x + e, o.y) || near(o.x, o.y + e) || near(o.x + e, o.y + e); });
   let pop = 0, houses = 0, shops = 0, shopTown = 0; const towns = [];
@@ -316,9 +316,9 @@ export function catchment(S, kind, i) {
 }
 export function refreshStations(S) {
   const cover = new Map();
-  const r = s => RADIUS[s.kind], sz = S.size;
+  const r = radiusOf, sz = S.size;
   const covers = (s, i) => Math.abs(s.i % sz - i % sz) <= r(s) && Math.abs((s.i / sz | 0) - (i / sz | 0)) <= r(s);
-  for (const s of S.stations) { s.cat = catchment(S, s.kind, s.i); s.share = 0; }
+  for (const s of S.stations) { s.cat = catchment(S, s.kind, s.i, s.lvl); s.share = 0; }
   if (S.stations.length) for (const t of S.towns) for (const h of t.houses) {
     const c = S.stations.filter(s => covers(s, h.i));
     for (const s of c) s.share += HOUSE_POP[h.l] / c.length; // invånarna delas mellan överlappande hållplatser
@@ -370,11 +370,18 @@ export function placeStation(S, kind, i) {
   if (!ind && town && kind === 'rail') base += ' C';
   let name = suffix.map(x => base + x).find(n => !S.stations.some(s => s.name === n));
   for (let k = 2; !name; k++) if (!S.stations.some(s => s.name === `${base} ${k}`)) name = `${base} ${k}`;
-  const s = { id: S.nextId++, kind, i, name, wait: { pass: 0, post: 0 }, lots: [] };
+  const s = { id: S.nextId++, kind, i, name, wait: { pass: 0, post: 0 }, lots: [], lvl: 1 };
   S.stations.push(s); book(S, 'bygge', -c.cost);
   S.netv[kind]++; S.flags.station = (S.flags.station || 0) + 1;
   refreshStations(S);
   return { ok: true, station: s, cost: c.cost };
+}
+/** Större hållplats eller station: når längre åt alla håll. */
+export function upgradeCost(s) { return PRICE.upgrade[s.kind][(s.lvl || 1) - 1]; }
+export function upgradeStation(S, s) {
+  const cost = upgradeCost(s); if (!cost) return fail('Den har redan högsta nivån.');
+  if (cost > S.money) return fail('Du har inte råd.');
+  s.lvl = (s.lvl || 1) + 1; book(S, 'bygge', -cost); refreshStations(S); return { ok: true, cost };
 }
 export function demolish(S, i) {
   if (S.occ[i]) return fail(S.occ[i] === 1 ? 'Husen tillhör byn.' : S.occ[i] === 3 ? 'Lagret tillhör industrin.' : industryAt(S, i)?.own ? 'Klicka på fabriken med Titta och välj Sälj.' : 'Industrier kan inte rivas.');
@@ -456,7 +463,15 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
 export const cloneVehicle = (S, v) => buyVehicle(S, v.model, v.cargos, v.orders, v.full, v.drop);
 export const sellValue = v => Math.round(v.price * 0.5);
 export function sellVehicle(S, v) { S.vehicles = S.vehicles.filter(x => x !== v); refreshDrops(S); book(S, 'fordon', sellValue(v)); }
-export function setOrders(S, v, orders, drop = []) { v.orders = [...orders]; v.drop = [...drop]; refreshDrops(S); v.cur = 0; v.netv = -1; v.lost = false; if (v.state === 'load') { v.state = 'move'; v.path = null; v.clr = 0; } }
+export function setOrders(S, v, orders, drop = []) { 
+  const old = v.orders, n = old.length; let next = 0, same = false;
+  for (let k = 0; k < n; k++) { // fortsätt mot samma stopp, eller mot nästa som finns kvar
+    const at = (v.cur + k) % n, prev = old[(at + n - 1) % n], hits = orders.flatMap((id, j) => (id === old[at] ? [j] : [])); if (!hits.length) continue;
+    next = hits.find(j => orders[(j + orders.length - 1) % orders.length] === prev) ?? hits.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))[0]; same = k === 0; break;
+  }
+  v.orders = [...orders]; v.drop = [...drop]; refreshDrops(S); v.cur = next; if (same) return;
+  v.netv = -1; v.lost = false; if (v.state === 'load') { v.state = 'move'; v.path = null; v.clr = 0; }
+}
 
 // --- Tågtrafik: varje tåg äger spåret det står på och det som är reserverat framåt ---
 export const trainLength = v => 0.75 + 0.45 * (v.cargos.length - 1);
@@ -533,7 +548,8 @@ export function upgradeSave(S) {
       Object.assign(v, { clr: 0, pull: 99, since: 0, warned: false, p: 0, path: null, netv: -1, sp: 0 }); if (s) v.trail = [s.i];
     }
   }
-  for (const s of S.stations) s.lots ??= [];
+  for (const s of S.stations) { s.lots ??= []; s.lvl ??= s.kind === 'road' ? 2 : 1; } // hållplatser från tiden före nivåerna nådde fyra rutor och behåller det
+  for (const o of S.industries) o.hist ??= [];
   if ((S.ver || 1) < 2) for (const t of S.towns) { countPop(S, t); ensurePumps(S, t); } // affärer och bensinstationer
   S.ver = 2;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
@@ -685,6 +701,14 @@ function stepVehicle(S, v, dt) {
   }
 }
 
+/** Utveckling i procent det senaste året: invånare för orter, produktion för industrier. null innan det finns något att jämföra med. */
+export function trend(o) {
+  const h = o.hist || [], n = h.length, town = o.pop !== undefined; if (n < 2) return null;
+  if (town || INDUSTRY[o.type].out) return (((town ? o.pop : o.prod) / h[0]) - 1) * 100;
+  const q = Math.min(3, n >> 1), mean = a => a.reduce((x, y) => x + y, 0) / a.length, a = mean(h.slice(0, q)), b = mean(h.slice(-q)); // förädling hoppar mellan månader, jämför snitt
+  return a ? (b / a - 1) * 100 : b ? 100 : 0;
+}
+
 // --- Byar ---
 /** Höghus är hus på nivå 5 och uppåt. De får vara högst en tredjedel av ortens hus. */
 export const HIGH = 5, HIGH_MAX = 1 / 3;
@@ -693,6 +717,16 @@ export const highShare = t => t.houses.filter(h => h.l >= HIGH).length / Math.ma
 function levelCap(S, t, h) {
   const far = i => Math.hypot(i % S.size - t.x, (i / S.size | 0) - t.y), radius = Math.max(2.5, Math.sqrt(t.houses.length) * 0.95);
   return Math.min(7, Math.floor(1.9 + Math.sqrt(t.pop) / 9.5 * Math.max(0, 1 - far(h.i) / radius)));
+}
+/** Orten bygger en gatubro över en å, högst tre rutor bred, för att kunna växa på andra sidan. */
+function townBridge(S, t, r, d, open) {
+  const n = S.size, span = []; let i = neighbor(S, r, d); if (S.rail[r] || S.portal[r] || t.pop < 150) return false;
+  while (i >= 0 && S.terrain[i] === WATER && !S.road[i] && !S.rail[i] && span.length < 4) { span.push(i); i = neighbor(S, i, d); }
+  if (i < 0 || span.length > 3 || !open(i)) return false;
+  const [a, b] = [span[0] % n, span[0] / n | 0]; if (t.roads.some(q => S.terrain[q] === WATER && Math.hypot(q % n - a, (q / n | 0) - b) < 7)) return false; // glest mellan broarna
+  if ([...span, i].some(q => [1, 3].some(e => { const s = neighbor(S, q, (d + e) % 4); return s >= 0 && S.road[s]; }))) return false;
+  let at = r; for (const q of [...span, i]) { link(S, 'road', at, d); S.own[q] = 2; t.roads.push(q); at = q; }
+  if (S.terrain[i] !== 4) S.terrain[i] = GRASS; S.netv.road++; return true;
 }
 /** Ett växtsteg: ny gata, nytt hus eller större hus. Orten växer främst på ytan. */
 export function growTown(S, t) {
@@ -704,7 +738,8 @@ export function growTown(S, t) {
     const taller = up ? k < 30 : k >= 80;
     const r = t.roads[randInt(S, t.roads.length)], d = randInt(S, 4), n = neighbor(S, r, d), roll = rand(S);
     if (!taller && roll < 0.45) {
-      if (t.roads.length > 5 + t.houses.length * 0.75 || S.rail[r] || !clear(n)) continue;
+      if (n >= 0 && S.terrain[n] === WATER && k > 10 && townBridge(S, t, r, d, open)) return true;
+      if (t.roads.length > 5 + t.houses.length * (k > 40 ? 1.4 : 0.75) || /* fler gator när tomterna tagit slut */ S.rail[r] || !clear(n)) continue;
       const old = t.houses.findIndex(h => h.i === n); // en småstuga får ge plats för en gata
       if (S.occ[n] && (old < 0 || t.houses[old].l > 2 || t.houses[old].s || k < 20)) continue;
       const l = neighbor(S, n, (d + 1) % 4), m = neighbor(S, n, (d + 3) % 4), side = [l, m];
@@ -823,7 +858,7 @@ function monthly(S, newYear) {
   for (let i = 0; i < S.road.length; i++) { if (S.road[i] && S.own[i] === 1) road++; if (S.rail[i]) rail++; }
   const U = PRICE.upkeep;
   let tun = 0; for (const t of S.tun) if (t) tun++;
-  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail), 0)) / 12;
+  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail) * (s.lvl || 1), 0)) / 12;
   if (up) book(S, 'underhall', -up);
   const own = S.industries.reduce((a, o) => a + (o.own ? PRICE.industry[o.type] : 0), 0) * PRICE.industryRun / 12; if (own) book(S, 'drift', -own);
   if (S.loan) book(S, 'ranta', -S.loan * PRICE.interest / 12);
@@ -834,6 +869,7 @@ function monthly(S, newYear) {
       o.prod = Math.round(o.prod * 1.15);
       S.events.push({ type: 'toast', good: true, text: `${o.name} ökar produktionen till ${o.prod} ton per månad.` });
     }
+    (o.hist ??= []).push(D.out ? o.prod : o.last.made); if (o.hist.length > 13) o.hist.shift();
     o.made = 0; o.moved = 0;
   }
   for (const t of S.towns) {

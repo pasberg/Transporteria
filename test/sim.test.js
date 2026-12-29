@@ -65,7 +65,7 @@ test('byar utan transporter står nästan still, med service växer de', () => {
   assert.ok(sim.growthRate(S, t) > base * 1.5);
   t.recv = {}; const u = S.towns[4]; const end = S.day + 1095;
   while (S.day < end) { u.recv = { pass: S.day, post: S.day }; sim.tick(S); }
-  S.towns.forEach((x, i) => { if (x !== u) assert.ok(x.pop >= p0[i] * 0.94 && x.pop < p0[i] * 1.3 + 50, `${x.name} ${p0[i]} ${x.pop}`); });
+  S.towns.forEach((x, i) => { if (x !== u) assert.ok(x.pop >= p0[i] - 20 && x.pop < p0[i] * 1.3 + 50, `${x.name} ${p0[i]} ${x.pop}`); });
   assert.ok(u.pop > p0[4] * 1.8, `${p0[4]} ${u.pop}`);
   console.log('byar:', S.towns.map((x, i) => `${x.name} ${p0[i]}→${x.pop}`).join(', '));
 });

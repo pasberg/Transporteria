@@ -131,7 +131,7 @@ export class Renderer {
       else if (S.occ[i] === 2) { const o = ind.get(i); if (o?.type === 'bensin') put(g, P.pump[w][r], sx, sy); else if (o) { put(g, P.ind[w][r][o.type], sx, sy - 2 * TH); this.smoke(S, o, g, sx, sy - 2 * TH); } }
       else {
         const s = st.get(i);
-        if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r)).top, sx, sy);
+        if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r), s.lvl).top, sx, sy);
         else if (S.sig[i]) this.signal(S, i, x, y, g);
         else if (S.portal[i]) this.portalArch(S, i, x, y, g);
         else if (S.road[i] && S.rail[i]) this.gates(S, i, x, y, g);
@@ -141,7 +141,7 @@ export class Renderer {
     };
     objs.end = d => {
       const b = bucket.get(d); if (b) for (const o of b.sort((a, q) => a.k - q.k)) this.drawPart(g, o.p);
-      for (const s of S.stations) if (s.kind === 'rail') { const [a, q] = this.view(s.i % n + 0.5, (s.i / n | 0) + 0.5); if (Math.floor(a) + Math.floor(q) === d) put(g, P.stS('rail', rotl(S.rail[s.i], r)).front, (a - q) * TW, d * TH - base[s.i] * LV); }
+      for (const s of S.stations) if (s.kind === 'rail') { const [a, q] = this.view(s.i % n + 0.5, (s.i / n | 0) + 0.5); if (Math.floor(a) + Math.floor(q) === d) put(g, P.stS('rail', rotl(S.rail[s.i], r), s.lvl).front, (a - q) * TW, d * TH - base[s.i] * LV); }
     };
     each(objs);
     if (ui.preview?.top) this.overlayTop(S, ui, g);
@@ -160,18 +160,21 @@ export class Renderer {
   bits(S, kind, i) { const e = BEND[S[kind][i]]; if (!e) return 0; const b = diagBits(S, kind, i), r = this.rot; return (e[0] + r) % 4 < (e[1] + r) % 4 ? b : (b & 1) << 1 | b >> 1; }
   tile(S, g, i, sx, sy, sl) {
     const P = this.P, t = S.terrain[i], h = S.shade[i], r = this.rot, se = this.seaOf(S, i), n = S.size;
-    if (t === WATER) { put(g, P.water[h & 3], sx, sy); for (let d = 0; d < 4; d++) { const q = neighbor(S, i, d); if (q >= 0 && S.terrain[q] !== WATER) put(g, P.shore[(d + r) & 3], sx, sy); } return; }
+    if (t === WATER) { put(g, P.water[h & 3], sx, sy); const x = i % n, y = i / n | 0; let e = 0, c = 0;
+      for (let k = 0; k < 8; k++) { const a = x + OFF[k][0], b = y + OFF[k][1]; if (a < 0 || b < 0 || a >= n || b >= n || S.terrain[b * n + a] === WATER) continue; if (k < 4) e |= 1 << k; else if (!(e >> (k - 4) & 1) && !(e >> ((k - 1) & 3) & 1)) c |= 1 << (k - 4); }
+      if (e || c) put(g, P.shore[se ? 0 : 1][rotl(e, r) | rotl(c, r) << 4], sx, sy); return; }
     const turn = ((i % n >> 2) + ((i / n | 0) >> 2) + r) & 1; put(g, P.ground[se][t === 5 && turn ? 8 : t][rotl(sl, r)][h & (sl ? 1 : 3)], sx, sy);
     // Grannarnas mark tonas in från kanter och hörn. Bit 0-3 kanterna N O S V, bit 4-7 hörnen N O S V
-    const T = S.terrain, x = i % n, y = i / n | 0, my = SPILL[t]; let any = 0; if (x < 1 || y < 1 || x > n - 2 || y > n - 2) return;
+    const T = S.terrain, x = i % n, y = i / n | 0, my = SPILL[t]; let any = 0, bank = 0; if (x < 1 || y < 1 || x > n - 2 || y > n - 2) return;
     for (let k = 0; k < 8; k++) {
-      const q = i + OFF[k][0] + OFF[k][1] * n, o = T[q]; if (o === t ? this.seaT >= 256 : SPILL[o] <= my || SPILL[o] < 1) continue;
+      const q = i + OFF[k][0] + OFF[k][1] * n, o = T[q]; if (o === WATER) { bank |= 1 << k; continue; } if (o === t ? this.seaT >= 256 : SPILL[o] <= my || SPILL[o] < 1) continue;
       const so = this.seaOf(S, q); if (o === t && !(so === this.sea && se !== so)) continue; BITS[so * 8 + o] |= 1 << k; any = 1;
     }
     if (any) for (let so = 0; so < 4; so++) for (const o of ORDER) {
       const m = BITS[so * 8 + o]; if (!m) continue; BITS[so * 8 + o] = 0; const L = P.blend[so][o][rotl(sl, r)];
       for (let k = 0; k < 4; k++) { if (m & 1 << k) put(g, L[(k + r) & 3], sx, sy); else if (m & 16 << k && !(m & 1 << ((k + 3) & 3))) put(g, L[4 + ((k + r) & 3)], sx, sy); }
     }
+    if (bank) { const L = P.bank[se ? 0 : 1][rotl(sl, r)]; for (let k = 0; k < 4; k++) { if (bank & 1 << k) put(g, L[(k + r) & 3], sx, sy); else if (bank & 16 << k && !(bank & 1 << ((k + 3) & 3))) put(g, L[4 + ((k + r) & 3)], sx, sy); } }
   }
   /** Ligger rutan vid kanten av sin marktyp? Då glesas träd, sten och tuvor ut. */
   rim(S, i) { const T = S.terrain, n = S.size, t = T[i]; return T[i - 1] !== t || T[i + 1] !== t || T[i - n] !== t || T[i + n] !== t; }
@@ -183,7 +186,7 @@ export class Renderer {
     return this.K;
   }
   /** Allt som avgör hur rutan ser ut på marken. */
-  key(S, i) { const t = S.terrain[i]; return t | (t === WATER ? 0 : this.seaOf(S, i)) << 3 | S.road[i] << 5 | S.rail[i] << 9 | (S.own[i] === 2 ? 1 << 13 : 0) | (S.portal[i] ? 1 << 14 : 0) | (this.st.has(i) ? 1 << 15 : 0) | (S.occ[i] ? 1 << 16 : 0); }
+  key(S, i) { const t = S.terrain[i]; return t | this.seaOf(S, i) << 3 | S.road[i] << 5 | S.rail[i] << 9 | (S.own[i] === 2 ? 1 << 13 : 0) | (S.portal[i] ? 1 << 14 : 0) | (this.st.has(i) ? 1 << 15 : 0) | (S.occ[i] ? 1 << 16 : 0); }
   touch(i, but) {
     const S = this.S, n = S.size, [a, b] = this.view(i % n + 0.5, (i / n | 0) + 0.5), x = (a - b) * TW, y = (a + b) * TH - shapeOf(S).base[i] * LV;
     for (const q of this.bits_.values()) if (q !== but && x + 104 > q.x && x - 104 < q.x + q.w && y + 80 > q.y && y - 110 < q.y + q.w) q.dirty = true;
@@ -212,7 +215,7 @@ export class Renderer {
       if (!(K[i] & BUILT)) { if (t === BOG || t === ROCK) put(g, (t === BOG ? P.bog : P.rock)[this.seaOf(S, i) ? 0 : 1][(S.shade[i] & 3) + (this.rim(S, i) ? 4 : 0)], sx, sy - (slope[i] ? LV / 2 : 0));
         else if (q.res < 1) { const h = S.shade[i], se = this.seaOf(S, i); if (t === MOUNTAIN) put(g, P.mount[se ? 0 : 1][this.peak(S, i)], sx, sy); else if (t === FOREST || (t === 1 && h > 246)) put(g, P.forest[se][t === FOREST && this.rim(S, i) ? 8 + (h & 3) : h & 7], sx, sy - (slope[i] ? LV / 2 : 0)); }
         continue; }
-      const s = this.st.get(i); if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r)).ground, sx, sy);
+      const s = this.st.get(i); if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r), 1).ground, sx, sy);
       if (S.portal[i]) { this.portalRoad(S, i, x, y, g); continue; }
       if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i)), sx, sy);
       if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
@@ -296,7 +299,7 @@ export class Renderer {
   overlay(S, ui, g) {
     const n = S.size, H = (x, y) => this.proj(x, y, S.hgt[y * (n + 1) + x] * LV), T = (i, col) => { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], col); };
     const area = (i, r, fill, line) => { const x = i % n, y = i / n | 0, a = Math.max(0, x - r), b = Math.max(0, y - r), e = Math.min(n, x + r + 1), f = Math.min(n, y + r + 1), pts = []; for (let k = a; k < e; k++) pts.push(H(k, b)); for (let k = b; k < f; k++) pts.push(H(e, k)); for (let k = e; k > a; k--) pts.push(H(k, f)); for (let k = f; k > b; k--) pts.push(H(a, k)); for (let q = b; q < f; q++) for (let k = a; k < e; k++) T(q * n + k, fill); poly(g, pts, 'rgba(0,0,0,0)'); g.strokeStyle = line; g.lineWidth = 2; g.stroke(); };
-    if (ui.radius) area(ui.radius.i, RADIUS[ui.radius.kind], 'rgba(255,240,180,.24)', '#fff3c4');
+    if (ui.radius) area(ui.radius.i, RADIUS[ui.radius.kind][(ui.radius.lvl || 1) - 1], 'rgba(255,240,180,.24)', '#fff3c4');
     if (ui.tunnels) S.tun.forEach((t, i) => { if (t) T(i, 'rgba(40,30,60,.45)'); });
     if (ui.preview) for (const i of ui.preview.tiles) T(i, ui.preview.ok ? 'rgba(255,214,79,.75)' : 'rgba(200,50,30,.6)');
     if (ui.hover >= 0) { T(ui.hover, ui.bad ? 'rgba(200,50,30,.5)' : 'rgba(255,255,255,.28)'); }
@@ -315,12 +318,21 @@ export class Renderer {
       if (x < -80 || x > this.w + 80 || y < 0 || y > this.h + 20) return; g.font = `600 11px ${font}`; const w = g.measureText(text).width + 21;
       g.fillStyle = full ? '#f3c9ba' : 'rgba(250,245,230,.93)'; g.beginPath(); g.roundRect(x - w / 2, y - 8, w, 16, 8); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(x - w / 2 + 9, y, 4, 0, 7); g.fill(); g.fillStyle = '#2b2620'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(text, x - w / 2 + 16, y + 0.5);
     };
-    if (z > 0.55) for (const o of S.industries) if (o.yard !== undefined) { const c = outOf(o), n = Math.floor(o.stock[c] || 0), [x, y] = this.toScreen(o.yard % S.size + 0.5, (o.yard / S.size | 0) + 0.5, 22); chip(x, y, CARGO[c].color, `${n}/${STOCK_MAX}`, n >= STOCK_MAX); }
-    if (z > 0.55) for (const s of S.stations) s.lots.filter(l => l.n >= 1).forEach((l, k) => { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5), n = Math.floor(l.n); chip(x, y + 15 * z + 8 + k * 18, CARGO[l.c].color, `${n}/${TRANSFER_MAX[s.kind]}`, n >= TRANSFER_MAX[s.kind]); });
-    if (z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? '#2f6b45' : 'rgba(250,245,230,.93)', o.own ? '#fff' : '#3a342b', 11); }
+    const L = this.labelsOn !== false;
+    if (L && z > 0.55) for (const o of S.industries) if (o.yard !== undefined) { const c = outOf(o), n = Math.floor(o.stock[c] || 0), [x, y] = this.toScreen(o.yard % S.size + 0.5, (o.yard / S.size | 0) + 0.5, 22); chip(x, y, CARGO[c].color, `${n}/${STOCK_MAX}`, n >= STOCK_MAX); }
+    if (L && z > 0.55) for (const s of S.stations) s.lots.filter(l => l.n >= 1).forEach((l, k) => { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5), n = Math.floor(l.n); chip(x, y + 15 * z + 8 + k * 18, CARGO[l.c].color, `${n}/${TRANSFER_MAX[s.kind]}`, n >= TRANSFER_MAX[s.kind]); });
+    if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? '#2f6b45' : 'rgba(250,245,230,.93)', o.own ? '#fff' : '#3a342b', 11); }
     const marks = ui.marks || [];
-    for (const s of S.stations) if (z > 0.8 || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); const k = marks.indexOf(s.id); sign(x, y, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
-    for (const t of S.towns) { const [x, y] = this.toScreen(t.x + 0.5, t.y + 0.5, 60 + Math.min(110, Math.sqrt(t.pop) * 1.3)); sign(x, y, t.name, '#1f5a9c', '#fff', z < 0.5 ? 11 : 14, z < 0.45 ? '' : kr(t.pop)); }
+    for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); const k = marks.indexOf(s.id); sign(x, y, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
+    if (L && z > 0.5) { // fordonsskyltar följer med. Står flera på samma ställe staplas de
+const put = []; for (const v of S.vehicles) {
+        const p = this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
+        const n = v.holds.reduce((a, h) => a + h.n, 0), cap = v.holds.reduce((a, h) => a + h.cap, 0), load = `${kr(n)}/${kr(cap)}`, w = (v.name.length * 5.4 + load.length * 5 + 22) / 2; let y = y0 - 7, k = 0;
+        while (k < 6) { const c = put.find(q => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 17); if (!c) break; y = c[1] - 17.5; k++; } // väj uppåt för skyltar som redan står där
+        if (k > 5) continue; put.push([x, y, w]); sign(x, y, v.name, '#2f3a40', '#ffe9a6', 10, load);
+      }
+    }
+    if (L) for (const t of S.towns) { const [x, y] = this.toScreen(t.x + 0.5, t.y + 0.5, 60 + Math.min(110, Math.sqrt(t.pop) * 1.3)); sign(x, y, t.name, '#1f5a9c', '#fff', z < 0.5 ? 11 : 14, z < 0.45 ? '' : kr(t.pop)); }
     if (ui.sel?.type === 'vehicle') { const v = S.vehicles.find(q => q.id === ui.sel.id), p = v && this.pose(S, v); if (p) { const [x, y] = this.poseScreen(p, 24); g.fillStyle = '#ffd64f'; g.strokeStyle = '#2b2620'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 7, y - 10); g.lineTo(x + 7, y - 10); g.lineTo(x, y); g.closePath(); g.fill(); g.stroke(); } }
     this.floats = this.floats.filter(f => this.time - f.t < 2.2);
     for (const f of this.floats) { const q = (this.time - f.t) / 2.2, [x, y] = this.toScreen(f.i % S.size + 0.5, (f.i / S.size | 0) + 0.5, 40); g.globalAlpha = 1 - q * q; g.font = `700 15px ${font}`; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(25,45,30,.85)'; g.strokeText(f.text, x, y - q * 34); g.fillStyle = '#d9f59a'; g.fillText(f.text, x, y - q * 34); g.globalAlpha = 1; }

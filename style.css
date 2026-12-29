@@ -52,3 +52,5 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
  #panel{left:6px;right:6px;width:auto;top:auto;bottom:70px;max-height:46dvh}#mini{width:130px;height:65px;top:54px;bottom:auto}#hint{bottom:74px;width:max-content}.sign h1{font-size:32px}}
 @media (prefers-reduced-motion:no-preference){.toast{animation:in .2s ease-out}@keyframes in{from{opacity:0;transform:translateY(-6px)}}}
 @media (max-width:760px){#top #money,#date{white-space:nowrap}#date{font-size:13px}.view{position:fixed;left:6px;top:52px;background:var(--blue);border-radius:6px;box-shadow:0 2px 6px rgba(20,35,45,.35)}#top .view button{padding:7px 9px}}
+
+.here{color:var(--blue);font-weight:600;border-bottom:2px solid var(--blue)!important}.sort{display:block;margin:6px 0;color:var(--mute);font-size:13px}.stops li>span:first-child{min-width:0;overflow-wrap:anywhere}.stops .step{flex:none;gap:4px}

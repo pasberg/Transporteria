@@ -286,13 +286,13 @@ function railS(m, br, cross) {
     strokeNet(g, m, [-0.09, 0.09], 1.5, '#3f4347'); strokeNet(g, m, [-0.09, 0.09], 0.6, '#cfd4d6');
   });
 }
-function stationS(kind, m) {
+function stationS(kind, m, lvl) { // större hus och fler skydd på högre nivå
   return { ground: sprite(72, 46, 36, 4, g => flat(g, 0.02, 0.02, 0.98, 0.98, kind === 'road' ? '#c4bba4' : '#b8ae9b')),
     top: sprite(72, 90, 36, 52, g => {
       const ns = m & 5 && !(m & 10);
-      if (kind === 'road') { box(g, 0.03, 0.03, 0.27, 0.27, 0, 1.5, '#cfc8b4'); box(g, 0.04, 0.04, 0.09, 0.26, 1, 13, '#7a9bab'); box(g, 0.02, 0.02, 0.28, 0.28, 13, 15, '#27598f'); const [x, y] = iso(0.3, 0.12); g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); return; }
+      if (kind === 'road') { box(g, 0.03, 0.03, 0.27, 0.27, 0, 1.5, '#cfc8b4'); box(g, 0.04, 0.04, 0.09, 0.26, 1, 13, '#7a9bab'); box(g, 0.02, 0.02, 0.28, 0.28, 13, 15, '#27598f'); const [x, y] = iso(0.3, 0.12); if (lvl > 1) { box(g, 0.74, 0.03, 0.97, 0.27, 0, 1.5, '#cfc8b4'); box(g, 0.76, 0.05, 0.95, 0.1, 1, 13, '#7a9bab'); box(g, 0.73, 0.02, 0.98, 0.28, 13, 15, '#27598f'); } if (lvl > 2) { box(g, 0.02, 0.73, 0.28, 0.98, 0, 15, '#e8e0cc'); box(g, 0.01, 0.72, 0.29, 0.99, 15, 18, '#27598f'); } g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); return; }
       const S = (a, b, c, d, z0, z1, col, top) => (ns ? box(g, a, b, c, d, z0, z1, col, top) : box(g, b, a, d, c, z0, z1, col, top));
-      S(0, 0, 0.27, 1, 0, 3, '#cbc3b2'); S(0.03, 0.18, 0.2, 0.82, 3, 15, '#a63a26'); S(0, 0.12, 0.25, 0.88, 15, 18, '#54433d');
+      S(0, 0, 0.27, 1, 0, 3, '#cbc3b2'); S(0.03, 0.18, 0.2, 0.82, 3, 15, '#a63a26'); S(0, 0.12, 0.25, 0.88, 15, 18, '#54433d'); if (lvl > 1) { S(0.02, 0.36, 0.22, 0.64, 15, 25, '#a63a26'); S(0, 0.33, 0.25, 0.67, 25, 28, '#54433d'); } if (lvl > 2) { S(0.05, 0.43, 0.19, 0.57, 28, 40, '#f3efe4'); S(0.03, 0.41, 0.21, 0.59, 40, 43, '#4f7468'); }
     }),
     front: kind === 'rail' ? sprite(72, 60, 36, 18, g => { const ns = m & 5 && !(m & 10); ns ? box(g, 0.75, 0, 1, 1, 0, 3, '#cbc3b2') : box(g, 0, 0.75, 1, 1, 0, 3, '#cbc3b2'); }) : null };
 }
@@ -320,9 +320,9 @@ const SEASONS = [ // färger per årstid: vinter, vår, sommar, höst. [gräs, s
 ];
 export const SPILL = [-1, 4, 5, 0, 1, 2, 3, 2.5]; // vilken mark som tonar in över vilken: högre tal läggs över lägre
 /** Mjuka övergångar mellan marktyper. Bild 0-3 tonar från kanterna N, O, S, V och 4-7 från hörnen N, O, S, V. Ljuset följer lutningen. */
-function blends(cols) {
+function blends(cols, reach = 0.72) {
   const W = 68, H = 56, OX = 34, OY = 19, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true }), im = g.createImageData(W, H);
-  const smooth = d => { const t = Math.max(0, Math.min(1, 1 - d / 0.72)); return t * t * (3 - 2 * t); }, all = many2(cols.length, () => many2(15, () => []));
+  const smooth = d => { const t = Math.max(0, Math.min(1, 1 - d / reach)); return t * t * (3 - 2 * t); }, all = many2(cols.length, () => many2(15, () => []));
   for (let sl = 0; sl < 15; sl++) {
     const z = [0, 1, 2, 3].map(k => LV * (sl >> k & 1)), C = [[0, -z[0], 0, 0], [TW, TH - z[1], 1, 0], [0, 2 * TH - z[2], 1, 1], [-TW, TH - z[3], 0, 1]];
     const tri = z[0] === z[2] ? [[0, 1, 2, z[1] - z[0], z[2] - z[1]], [0, 2, 3, z[2] - z[3], z[3] - z[0]]] : [[0, 1, 3, z[1] - z[0], z[3] - z[0]], [1, 2, 3, z[2] - z[3], z[2] - z[1]]];
@@ -337,7 +337,7 @@ function blends(cols) {
       if (best) px.push([(y * W + x) * 4, best[1], best[2], best[3]]);
     }
     for (let k = 0; k < 8; k++) {
-      const alpha = px.map(([, u, v]) => { const [cu, cv2] = [[0, 0], [1, 0], [1, 1], [0, 1]][k & 3]; if (k > 3) return smooth(Math.hypot(u - cu, v - cv2)); const d = [v, 1 - u, 1 - v, u][k], a = k & 1 ? v : u; return smooth(d + 0.13 * Math.sin(Math.PI * a) * Math.sin(a * 9 + k * 2.1)); });
+      const alpha = px.map(([, u, v]) => { const [cu, cv2] = [[0, 0], [1, 0], [1, 1], [0, 1]][k & 3]; if (k > 3) return smooth(Math.hypot(u - cu, v - cv2)); const d = [v, 1 - u, 1 - v, u][k], a = k & 1 ? v : u; return smooth(d + 0.18 * reach * Math.sin(Math.PI * a) * Math.sin(a * 9 + k * 2.1)); });
       cols.forEach((col, c) => {
         const n = parseInt(col.slice(1), 16), R = n >> 16, G = n >> 8 & 255, B = n & 255; im.data.fill(0);
         px.forEach(([i, , , f], j) => { im.data[i] = R * f; im.data[i + 1] = G * f; im.data[i + 2] = B * f; im.data[i + 3] = alpha[j] * 255; });
@@ -346,6 +346,20 @@ function blends(cols) {
     }
   }
   return all;
+}
+/** Strandkant inne i en vattenruta: sand vid land, sedan grunt vatten som tonar ut. mask: land vid kanterna N O S V (bit 0-3) och hörnen N O S V (bit 4-7). */
+function shoreTile(mask, sand) {
+  const W = 68, H = 38, K = 2, cv = document.createElement('canvas'); cv.width = W * K; cv.height = H * K; const g = cv.getContext('2d'), im = g.createImageData(W * K, H * K), rgb = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16));
+  const S = rgb(sand), M = rgb(mix(sand, '#8a7a58', 0.35)), T = rgb('#8fcad0'), st = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const near = (a, b) => { const h = Math.max(0, Math.min(1, 0.5 + (b - a) / 0.7)); return b + (a - b) * h - 0.35 * h * (1 - h); }; // rundar av där två stränder möts
+  for (let y = 0; y < H * K; y++) for (let x = 0; x < W * K; x++) {
+    const X = (x + 0.5) / K - 34, Y = (y + 0.5) / K - 3, u = (X / TW + Y / TH) / 2, v = (Y / TH - X / TW) / 2; if (Math.min(u, v, 1 - u, 1 - v) < -0.03) continue;
+    let d = 9; for (let k = 0; k < 4; k++) if (mask >> k & 1) { const a = k & 1 ? v : u; d = near([v, 1 - u, 1 - v, u][k] + 0.07 * Math.sin(Math.PI * Math.max(0, Math.min(1, a))) * Math.sin(a * 8 + k * 1.7), d); }
+    for (let k = 0; k < 4; k++) if (mask >> 4 + k & 1) d = Math.min(d, Math.hypot(u - (k === 1 || k === 2 ? 1 : 0), v - (k > 1 ? 1 : 0)));
+    const wet = st(0.02, 0.15, d), out = st(0.1, 0.2, d), a = d < 0.2 ? 1 - out * 0.35 : 0.65 * (1 - st(0.2, 0.5, d)), c = [0, 1, 2].map(j => (S[j] * (1 - wet) + M[j] * wet) * (1 - out) + T[j] * out), i = (y * W * K + x) * 4;
+    im.data.set([...c, a * 255], i);
+  }
+  g.putImageData(im, 0, 0); return sprite(W, H, 34, 3, q => q.drawImage(cv, -34, -3, W, H));
 }
 const many2 = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
@@ -371,7 +385,9 @@ export function makeSprites() {
     P.ground[q] = grounds(C, q); const T = [1, 2, 5, 6, 7], B = blends([C.grass[0], C.wood[0], C.field[0], q ? (q === 3 ? mix('#7f8a5a', '#a8783c', 0.35) : '#7f8a5a') : mix('#7f8a5a', '#eef3f5', 0.72), q ? '#a5a68a' : mix('#a5a68a', '#eef3f5', 0.62)]);
     P.blend[q] = []; T.forEach((t, k) => { P.blend[q][t] = B[k]; });
   });
-  P.shore = many(4, d => sprite(72, 40, 36, 4, g => { const e = w => [[0, 0, 1, w], [1 - w, 0, 1, 1], [0, 1 - w, 1, 1], [0, 0, w, 1]][d]; flat(g, ...e(0.3), 'rgba(140,205,212,.3)'); flat(g, ...e(0.15), 'rgba(205,232,235,.45)'); flat(g, ...e(0.06), 'rgba(244,250,247,.8)'); }));
+  const sand = ['#dccb99', mix('#dccb99', '#eef3f5', 0.6)]; // utan och med snö
+  P.shore = sand.map(col => { const L = {}; for (let e = 0; e < 16; e++) for (let c = 0; c < 16; c++) { let q = 0; for (let k = 0; k < 4; k++) if (c >> k & 1 && !(e >> k & 1) && !(e >> ((k + 3) & 3) & 1)) q |= 1 << k; if (q === c && (e || c)) L[e | c << 4] = shoreTile(e | c << 4, col); } return L; });
+  P.bank = blends(sand, 0.4); // samma sand en bit upp på land
   const forest = se => many(12, k => { SEA = se; const s = sprite(84, 84, 40, 48, g => {
     const j = i => ((k * 37 + i * 53) % 17) / 17, pos = [[0.25, 0.22], [0.72, 0.28], [0.5, 0.5], [0.24, 0.72], [0.78, 0.75]];
     (k > 7 ? [pos[2], pos[(k & 1) * 3]].slice(k >> 1 & 1) : pos.filter((_, i) => i !== 2 || k % 2).slice(k % 3 === 0 ? 1 : 0)).forEach(([a, b], i) => { const h = 25 + j(i) * 14, u = a + j(i + 3) * 0.14 - 0.07, v = b + j(i + 5) * 0.14 - 0.07; (k + i) % 4 === 0 ? birch(g, u, v, h * 0.95, ['#86ab50', '#7ba14a'][k & 1]) : spruce(g, u, v, h, ['#2f6045', '#386b48', '#2a5740'][(k + i) % 3]); });
@@ -409,13 +425,13 @@ export function makeSprites() {
   P.found = many(2, w => { SNOW = !!w; const r = sprite(72, 54, 36, 17, g => box(g, 0.02, 0.02, 0.98, 0.98, 0, LV, '#a39c8c', '#b3ac9a')); SNOW = false; return r; });
   P.yard = Object.fromEntries(Object.keys(CARGO).map(c => [c, many(10, n => sprite(76, 62, 36, 26, g => scene(g, () => yard(g, c, n))))]));
   const bent = (b, f) => { BITS = b; const r = f(); BITS = 0; return r; };
-  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x)))); P.stS = memo((k, m) => stationS(k, m));
+  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x)))); P.stS = memo((k, m, l) => stationS(k, m, l));
   for (let m = 0; m < 16; m++) { // alla väg- och spårformer i förväg, så att arken är klara från start
     for (let b = 0; b < ([3, 6, 9, 12].includes(m) ? 4 : 1); b++) {
       for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl, b); P.roadS(m, true, false, sl, b); P.railS(m, false, false, sl, b); if (m === 5 || m === 10) P.railS(m, false, true, sl, b); }
       P.roadS(m, false, true, 0, b); P.railS(m, true, false, 0, b);
     }
-    P.stS('road', m); P.stS('rail', m);
+    for (let l = 1; l < 4; l++) { P.stS('road', m, l); P.stS('rail', m, l); }
   }
   return P;
 }
