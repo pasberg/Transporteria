@@ -1,7 +1,7 @@
-import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, TRANSFER_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
+import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
 import { TW, TH, LV, iso, put, useSheet, makeSprites, orientedBox, poly, SMOKE, turned, curve, SPILL } from './sprites.js';
 import { neighbor, shapeOf, heightAt } from './world.js';
-import { modelOf, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES, seasonOf, seasonAge, BEND, diagBits } from './sim.js';
+import { waitingAt, modelOf, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES, seasonOf, seasonAge, BEND, diagBits } from './sim.js';
 
 const TOP = 110; // plats för berg ovanför kartans överkant
 const outOf = o => INDUSTRY[o.type].out || Object.keys(INDUSTRY[o.type].recipe.out)[0];
@@ -30,6 +30,9 @@ export class Renderer {
   screen([x, y]) { const c = this.cam; return [(x - c.x) * c.z + this.w / 2, (y - c.y) * c.z + this.h / 2]; }
   /** Ett fordons läge på skärmen, z bildpunkter ovanför marken. */
   poseScreen(p, z) { return this.screen(iso(p.u, p.v, p.z + z)); }
+  toScreenAt(u, v, z) { return this.screen(this.proj(u, v, z)); }
+  /** Låter några rutor blinka, med en ring runt mitten. */
+  blink(tiles, u, v, r = 1) { this.flash = { tiles, u, v, r, t: performance.now() }; }
   toScreen(u, v, z = 0) { return this.screen(this.proj(u, v, z + (this.S ? heightAt(this.S, u, v) * LV : 0))); }
   pick(S, px, py) { // höjden under pekaren söks med intervallhalvering, marken skymmer aldrig sig själv
     const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y, a0 = (x / TW + y / TH) / 2, b0 = (y / TH - x / TW) / 2;
@@ -318,14 +321,25 @@ export class Renderer {
       if (x < -80 || x > this.w + 80 || y < 0 || y > this.h + 20) return; g.font = `600 11px ${font}`; const w = g.measureText(text).width + 21;
       g.fillStyle = full ? '#f3c9ba' : 'rgba(250,245,230,.93)'; g.beginPath(); g.roundRect(x - w / 2, y - 8, w, 16, 8); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(x - w / 2 + 9, y, 4, 0, 7); g.fill(); g.fillStyle = '#2b2620'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(text, x - w / 2 + 16, y + 0.5);
     };
+    const load = (x, y, list) => { // allt som väntar vid en hållplats, i en skylt: person, brev eller godsets färg
+      if (!list.length) return; g.font = `600 11px ${font}`; const t = list.map(([c, n]) => [c, kr(n)]), ws = t.map(q => g.measureText(q[1]).width + 21), w = ws.reduce((a, b) => a + b, 5); let p = x - w / 2 + 5;
+      g.fillStyle = 'rgba(250,245,230,.95)'; g.beginPath(); g.roundRect(x - w / 2, y - 8, w, 16, 8); g.fill(); g.textAlign = 'left'; g.textBaseline = 'middle';
+      t.forEach(([c, n], k) => {
+        g.fillStyle = CARGO[c].color; g.beginPath();
+        if (c === 'pass') { g.arc(p + 6, y - 3, 2.4, 0, 7); g.fill(); g.beginPath(); g.roundRect(p + 2.5, y + 0.2, 7, 5, [3, 3, 0, 0]); g.fill(); }
+        else if (c === 'post') { g.rect(p + 1, y - 3.5, 10, 7.5); g.fill(); g.strokeStyle = '#4a3a10'; g.lineWidth = 1; g.beginPath(); g.moveTo(p + 1, y - 3.5); g.lineTo(p + 6, y + 0.8); g.lineTo(p + 11, y - 3.5); g.stroke(); }
+        else { g.arc(p + 6, y, 4, 0, 7); g.fill(); }
+        g.fillStyle = '#2b2620'; g.fillText(n, p + 14, y + 0.5); p += ws[k];
+      });
+    };
     const L = this.labelsOn !== false;
     if (L && z > 0.55) for (const o of S.industries) if (o.yard !== undefined) { const c = outOf(o), n = Math.floor(o.stock[c] || 0), [x, y] = this.toScreen(o.yard % S.size + 0.5, (o.yard / S.size | 0) + 0.5, 22); chip(x, y, CARGO[c].color, `${n}/${STOCK_MAX}`, n >= STOCK_MAX); }
-    if (L && z > 0.55) for (const s of S.stations) s.lots.filter(l => l.n >= 1).forEach((l, k) => { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5), n = Math.floor(l.n); chip(x, y + 15 * z + 8 + k * 18, CARGO[l.c].color, `${n}/${TRANSFER_MAX[s.kind]}`, n >= TRANSFER_MAX[s.kind]); });
+    if (L && z > 0.55) for (const s of S.stations) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); if (x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
     if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? '#2f6b45' : 'rgba(250,245,230,.93)', o.own ? '#fff' : '#3a342b', 11); }
     const marks = ui.marks || [];
     for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); const k = marks.indexOf(s.id); sign(x, y, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
     if (L && z > 0.5) { // fordonsskyltar följer med. Står flera på samma ställe staplas de
-const put = []; for (const v of S.vehicles) {
+      const put = []; for (const v of S.vehicles) {
         const p = this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
         const n = v.holds.reduce((a, h) => a + h.n, 0), cap = v.holds.reduce((a, h) => a + h.cap, 0), load = `${kr(n)}/${kr(cap)}`, w = (v.name.length * 5.4 + load.length * 5 + 22) / 2; let y = y0 - 7, k = 0;
         while (k < 6) { const c = put.find(q => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 17); if (!c) break; y = c[1] - 17.5; k++; } // väj uppåt för skyltar som redan står där
@@ -334,6 +348,11 @@ const put = []; for (const v of S.vehicles) {
     }
     if (L) for (const t of S.towns) { const [x, y] = this.toScreen(t.x + 0.5, t.y + 0.5, 60 + Math.min(110, Math.sqrt(t.pop) * 1.3)); sign(x, y, t.name, '#1f5a9c', '#fff', z < 0.5 ? 11 : 14, z < 0.45 ? '' : kr(t.pop)); }
     if (ui.sel?.type === 'vehicle') { const v = S.vehicles.find(q => q.id === ui.sel.id), p = v && this.pose(S, v); if (p) { const [x, y] = this.poseScreen(p, 24); g.fillStyle = '#ffd64f'; g.strokeStyle = '#2b2620'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 7, y - 10); g.lineTo(x + 7, y - 10); g.lineTo(x, y); g.closePath(); g.fill(); g.stroke(); } }
+    const f = this.flash, age = f ? (performance.now() - f.t) / 1000 : 9; if (age < 3.2) { // blinkar till där mottagaren finns
+      const n = S.size, H = (x, y) => this.toScreenAt(x, y, S.hgt[y * (n + 1) + x] * LV), on = this.still ? 1 : 0.5 + 0.5 * Math.cos(age * Math.PI * 2 / 0.8);
+      for (const i of f.tiles) { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], `rgba(255,214,79,${0.15 + 0.6 * on})`); }
+      const [x, y] = this.toScreen(f.u, f.v, 10), r = (this.still ? 46 : 26 + (age / 0.8 % 1) * 44) * Math.max(0.8, z); g.lineWidth = 4; g.strokeStyle = `rgba(255,214,79,${this.still ? 0.95 : 1 - (age / 0.8 % 1)})`; g.beginPath(); g.ellipse(x, y, r * f.r, r * f.r / 2, 0, 0, 7); g.stroke();
+    }
     this.floats = this.floats.filter(f => this.time - f.t < 2.2);
     for (const f of this.floats) { const q = (this.time - f.t) / 2.2, [x, y] = this.toScreen(f.i % S.size + 0.5, (f.i / S.size | 0) + 0.5, 40); g.globalAlpha = 1 - q * q; g.font = `700 15px ${font}`; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(25,45,30,.85)'; g.strokeText(f.text, x, y - q * 34); g.fillStyle = '#d9f59a'; g.fillText(f.text, x, y - q * 34); g.globalAlpha = 1; }
   }
@@ -352,6 +371,7 @@ const put = []; for (const v of S.vehicles) {
     g.setTransform(k * d, k * d / 2, -k * d, k * d / 2, W / 2 * d, 0); { const n = S.size, m = [null, [0, 1, -1, 0, n, 0], [-1, 0, 0, -1, n, n], [0, -1, 1, 0, 0, n]][this.rot]; if (m) g.transform(...m); } g.imageSmoothingEnabled = true; if (this.mc) g.drawImage(this.mc, 0, 0);
     g.setTransform(d, 0, 0, d, 0, 0); const q = W / (2 * S.size * TW), c = this.cam, w = this.w / c.z * q, h = this.h / c.z * q;
     g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(c.x * q + W / 2 - w / 2, c.y * q - h / 2, w, h);
+    const f = this.flash, age = f ? (performance.now() - f.t) / 1000 : 9; if (age < 3.2) { const [x, y] = this.proj(f.u, f.v); g.fillStyle = '#ffd64f'; g.strokeStyle = '#2b2620'; g.beginPath(); g.arc(x * q + W / 2, y * q, this.still ? 5 : 4 + 3 * Math.cos(age * Math.PI * 2 / 0.8), 0, 7); g.fill(); g.stroke(); }
   }
   miniJump(S, px, py) { const W = this.mini.clientWidth, q = W / (2 * S.size * TW); this.cam.x = (px - W / 2) / q; this.cam.y = py / q; }
 }

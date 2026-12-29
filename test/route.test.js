@@ -39,3 +39,11 @@ test('trend: orter efter invånare, industrier efter produktion', () => {
   assert.equal(Math.round(sim.trend({ type: 'kolgruva', prod: 60, hist: [80, 60] })), -25); assert.equal(Math.round(sim.trend({ type: 'sagverk', hist: [10, 10, 10, 20, 20, 20] })), 100);
   const S = createWorld({ seed: 'x', size: 64 }); run(S, 70); assert.ok(S.industries.every(o => o.hist.length >= 2) && S.towns.every(t => sim.trend(t) !== null));
 });
+
+test('skylten räknar resande, post, industrins lager och omlastat gods', () => {
+  const S = createWorld({ seed: 'h128', money: 1e7 }), o = S.industries.find(q => q.stock.timmer), n = S.size; let s;
+  for (let b = -3; b < 5 && !s; b++) for (let a = -3; a < 5 && !s; a++) { const r = sim.placeStation(S, 'road', (o.y + b) * n + o.x + a); if (r.ok) s = r.station; }
+  assert.ok(s.cat.inds.includes(o.id)); o.stock.timmer = 77.8; s.lots.push({ c: 'virke', n: 12.4 }); const w = Object.fromEntries(sim.waitingAt(S, s));
+  assert.equal(w.timmer, s.cat.inds.reduce((a, id) => a + Math.floor(sim.byId(S.industries, id).stock.timmer || 0), 0)); assert.equal(w.virke, 12);
+  const h = S.towns[0].roads.map(i => sim.placeStation(S, 'road', i)).find(r => r.ok).station; h.wait = { pass: 33.9, post: 4 }; const q = Object.fromEntries(sim.waitingAt(S, h)); assert.equal(q.pass, 33); assert.equal(q.post, 4);
+});

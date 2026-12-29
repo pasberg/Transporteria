@@ -333,6 +333,13 @@ function refreshDrops(S) { // vilka sorter som lastas om vid eller intill varje 
 }
 const lotsNear = (S, s, c) => [s, ...(s.links || []).map(id => byId(S.stations, id))].flatMap(o => (o ? o.lots.filter(l => l.c === c && l.n > 0) : []));
 /** Allt som kan hämtas vid stationen, även omlastat gods. */
+/** Det som väntar vid en hållplats, som på hållplatskortet: resande, post, industrins lager inom räckhåll och omlastat gods. */
+export function waitingAt(S, s) {
+  const n = {}; for (const c of s.cat.supply) n[c] = c === 'pass' || c === 'post' ? Math.floor(s.wait[c]) : 0;
+  for (const id of s.cat.inds) { const o = byId(S.industries, id); if (o) for (const c in o.stock) if (c in n) n[c] += Math.floor(o.stock[c]); }
+  for (const l of s.lots) if (l.n >= 1) n[l.c] = (n[l.c] || 0) + Math.floor(l.n);
+  return Object.entries(n);
+}
 export const supplyOf = (S, s) => [...new Set([...s.cat.supply, ...(s.xin || []), ...[s, ...(s.links || []).map(id => byId(S.stations, id))].flatMap(o => (o ? o.lots.filter(l => l.n >= 0.5).map(l => l.c) : []))])];
 export const transferStock = (S, s, c) => lotsNear(S, s, c).reduce((a, l) => a + l.n, 0);
 /** Lägger av så mycket som får plats. Betalningen kommer först när godset når sin mottagare. */

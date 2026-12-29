@@ -54,3 +54,4 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
 @media (max-width:760px){#top #money,#date{white-space:nowrap}#date{font-size:13px}.view{position:fixed;left:6px;top:52px;background:var(--blue);border-radius:6px;box-shadow:0 2px 6px rgba(20,35,45,.35)}#top .view button{padding:7px 9px}}
 
 .here{color:var(--blue);font-weight:600;border-bottom:2px solid var(--blue)!important}.sort{display:block;margin:6px 0;color:var(--mute);font-size:13px}.stops li>span:first-child{min-width:0;overflow-wrap:anywhere}.stops .step{flex:none;gap:4px}
+.find{display:flex;align-items:center;gap:7px;text-align:left}.find button{padding:4px;flex:none}.find svg{width:18px;height:18px;display:block}

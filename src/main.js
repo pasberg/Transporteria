@@ -1,4 +1,4 @@
-import { RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX } from './data.js';
+import { sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX } from './data.js';
 import { createWorld, serialize, deserialize, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { Renderer } from './render.js';
@@ -202,6 +202,14 @@ function estimate(b, m) {
 function trendTxt(o) { const t = sim.trend(o); if (t === null) return '<span class="mute" title="Visas efter två månader">–</span>'; const n = Math.round(t); return n > 0 ? `<span class="pos">↗ +${num(n)} %</span>` : n < 0 ? `<span class="neg">↘ −${num(-n)} %</span>` : '<span class="mute">→ 0 %</span>'; }
 const ready = o => (o.type === 'bensin' ? 0 : Object.values(o.stock).reduce((a, b) => a + Math.floor(b), 0));
 const list2 = { tab: 'town', town: 'size', industry: 'size' }; // valen i listan över orter och industrier
+/** De tre närmaste mottagarna. Ikonen får platsen att blinka på kartan. */
+const near3 = (o, L) => L.map(q => [Math.hypot(q.x - o.x, q.y - o.y), q]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([d, q]) => `<div class="row"><span class="find"><button data-a="find" data-i="${q.id}" title="Visa på kartan" aria-label="Visa ${esc(q.name)} på kartan">${I('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>')}</button>${esc(q.name)}</span><span>${Math.round(d)} rutor</span></div>`).join('');
+function find(id) {
+  const n = S.size, t = sim.byId(S.towns, id), o = t || sim.byId(S.industries, id); if (!o) return; const e = t ? 1 : sizeOfIndustry(o), u = o.x + e / 2, v = o.y + e / 2;
+  const [x, y] = R.toScreen(u, v), small = innerWidth < 760, p = $('#panel').getBoundingClientRect(); // flytta kartan bara om platsen är skymd eller utanför
+  if (x < (small ? 30 : 210) || x > (small ? innerWidth - 30 : p.left - 40) || y < 90 || y > (small ? p.top - 30 : innerHeight - 50)) { R.center(S, o.y * n + o.x); if (small) R.cam.y += (innerHeight / 2 - (p.top + 90) / 2) / R.cam.z; follow = false; }
+  const tiles = t ? t.houses.filter(h => h.s === 1).map(h => h.i) : Array.from({ length: e * e }, (_, k) => (o.y + (k / e | 0)) * n + o.x + k % e); R.blink(tiles, u, v, t ? 2 : 1);
+}
 const V = {
   places() {
     const T = list2.tab, by = list2[T], town = T === 'town', all = town ? S.towns : S.industries, size = o => (town ? o.pop : ready(o)), az = (a, b) => a.name.localeCompare(b.name, 'sv'), tr = o => sim.trend(o) ?? -1e9;
@@ -234,7 +242,7 @@ const V = {
     h += row('Produktion senaste året', trendTxt(o));
     h += row('Förra månaden', `${num(o.last.moved)} av ${num(o.last.made)} ton hämtat`);
     const out = D.out || Object.keys(D.recipe.out)[0], dst = S.industries.filter(q => INDUSTRY[q.type].recipe?.in[out]);
-    h += `<h3>${CARGO[out].name} tas emot av</h3>` + (dst.length ? dst.map(q => [Math.hypot(q.x - o.x, q.y - o.y), q]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([d, q]) => `<div class="row"><span>${esc(q.name)}</span><button data-a="go" data-i="${q.y * S.size + q.x}">${Math.round(d)} rutor</button></div>`).join('') : '<p>Alla byar som har affärer, vid en hållplats nära dem.</p>');
+    h += `<h3>${CARGO[out].name} tas emot av</h3>` + (dst.length ? near3(o, dst) : near3(o, S.towns.filter(t => sim.shopsOf(t))) + '<p class="mute">Alla orter med affärer tar emot, vid en hållplats nära affärerna.</p>');
     return h + sell;
   },
   station() {
@@ -313,7 +321,7 @@ $('#panel').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b || b.disabled) return; const { a, k, i } = b.dataset, v = panel.type === 'vehicle' && sim.byId(S.vehicles, panel.id);
   const act = {
     close() { cancelBuy(); setTool('look'); show(null); }, cancel() { const id = buy.edit; buy = null; setTool('look'); show(id ? { type: 'vehicle', id } : null); },
-    go() { R.center(S, +i); }, veh() { show({ type: 'vehicle', id: +i }); const w = sim.byId(S.vehicles, +i); R.center(S, w.trail[w.trail.length - 1]); }, buy() { startBuy(); },
+    find() { find(+i); }, go() { R.center(S, +i); }, veh() { show({ type: 'vehicle', id: +i }); const w = sim.byId(S.vehicles, +i); R.center(S, w.trail[w.trail.length - 1]); }, buy() { startBuy(); },
     buyHere() { const s = sim.byId(S.stations, panel.id); buy = { kind: s.kind }; startBuy(); buy.orders = [s.id]; },
     drop() { const id = +k; buy.drop = buy.drop.includes(id) ? buy.drop.filter(x => x !== id) : [...buy.drop, id]; },
     clone() { const r = sim.cloneVehicle(S, v); if (tell(r)) toast(`${r.vehicle.name} är köpt.`, true); }, orders() { startBuy(v); }, stop() { v.stopped = !v.stopped; }, follow() { follow = !follow; },
