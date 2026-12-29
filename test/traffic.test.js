@@ -32,7 +32,7 @@ test('bilar håller avstånd och köar bakom en långsammare', () => {
 test('bommar: aldrig bil och tåg på samma plankorsning', () => {
   const { S, at } = flat(); S.money = 1e8;
   const T = [town(S, 6, 30), town(S, 54, 30), town(S, 30, 6), town(S, 30, 54)];
-  const A = sim.placeStation(S, 'rail', at(6, 32)).station, B = sim.placeStation(S, 'rail', at(54, 32)).station;
+  const A = sim.placeStation(S, 'rail', at(6, 32), { len: 2 }).station, B = sim.placeStation(S, 'rail', at(54, 32), { len: 2 }).station;
   const C = sim.placeStation(S, 'road', at(30, 8)).station, D = sim.placeStation(S, 'road', at(30, 56)).station;
   S.occ[at(28, 53)] = 0; for (const h of T[3].houses) if (h.i === at(30, 53)) S.occ[h.i] = 0;
   assert.ok(sim.build(S, 'rail', A.i, B.i).ok); assert.ok(sim.build(S, 'road', C.i, D.i).ok);
@@ -64,7 +64,7 @@ test('ortsbor kör, stannar för rött och trafiken flyter i en stor värld', ()
 test('omlastning: lastbil till tåg med full betalning vid målet', () => {
   const { S, at } = flat(96);
   const mine = ind(S, 'skogsbruk', 5, 10), mill = ind(S, 'sagverk', 80, 40);
-  const P = (k, x, y) => { const r = sim.placeStation(S, k, at(x, y)); assert.ok(r.ok, r.msg); return r.station; };
+  const P = (k, x, y) => { const r = sim.placeStation(S, k, at(x, y), { len: 2 }); assert.ok(r.ok, r.msg); return r.station; };
   const m = P('road', 8, 11), x = P('road', 30, 11), y = P('rail', 31, 13), z = P('rail', 78, 40);
   assert.ok(sim.build(S, 'road', m.i, x.i).ok && sim.build(S, 'rail', y.i, z.i).ok);
   assert.match(sim.checkRoute(S, 'road', [m.id, x.id], ['timmer']).join(), /Omlasta/);

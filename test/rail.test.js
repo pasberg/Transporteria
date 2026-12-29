@@ -10,7 +10,7 @@ function line(len, trains, wagons = 3, more = 0) {
   S.hgt = new Uint8Array(S.hgt.length); S.terrain.fill(1); S.industries = []; S.stations = []; S.money = 1e8; S.towns = S.towns.slice(0, 2);
   const ends = [10, 10 + len];
   S.towns.forEach((t, q) => { t.x = ends[q]; t.y = 44; t.roads = [at(ends[q], 44)]; t.houses = [0, 1, 2, 3].map(k => ({ i: at(ends[q] + k - 2, 43), l: 5, v: 0 })); t.houses.forEach(h => { S.occ[h.i] = 1; }); t.pop = 480; t.g = -1e9; });
-  const st = ends.map(x => sim.placeStation(S, 'rail', at(x, 46)).station);
+  const st = ends.map(x => sim.placeStation(S, 'rail', at(x, 46), { len: Math.ceil(wagons / 2) }).station);
   assert.ok(sim.build(S, 'rail', st[0].i, st[1].i).ok);
   const buy = () => { for (let k = 0; k < trains; k++) { const o = k % 2 ? [st[1].id, st[0].id] : [st[0].id, st[1].id]; assert.ok(sim.buyVehicle(S, 'lok1', Array(wagons).fill('pass'), o, false).ok); } };
   if (!more) buy();

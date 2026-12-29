@@ -1,7 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, FIELD, BOG, ROCK, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
-import { Heap, growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
+import { stationAt, Heap, growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 
@@ -106,7 +106,7 @@ function mainland(S) { // största sammanhängande landmassan
 export function createWorld({ seed = 'transporteria', size = 128, money = 400000 } = {}) {
   const N = size * size;
   const S = {
-    v: 1, ver: 2, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
+    v: 1, ver: 3, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
     own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
     portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
@@ -219,7 +219,7 @@ export function addYard(S, o) {
 export function yardSpot(S, o, taken = []) {
   const n = S.size, slope = shapeOf(S).slope, spots = [[2, 1], [1, 2], [2, 0], [0, 2], [-1, 1], [1, -1], [-1, 0], [0, -1]];
   const open = spots.map(([a, b]) => [o.x + a, o.y + b]).filter(([x, y]) => x > 0 && y > 0 && x < n - 1 && y < n - 1).map(([x, y]) => y * n + x)
-    .filter(i => !taken.includes(i) && !S.occ[i] && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !S.stations.some(s => s.i === i));
+    .filter(i => !taken.includes(i) && !S.occ[i] && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !stationAt(S, i));
   return open.find(k => !slope[k]) ?? open[0];
 }
 

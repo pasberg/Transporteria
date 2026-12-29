@@ -286,15 +286,40 @@ function railS(m, br, cross) {
     strokeNet(g, m, [-0.09, 0.09], 1.5, '#3f4347'); strokeNet(g, m, [-0.09, 0.09], 0.6, '#cfd4d6');
   });
 }
-function stationS(kind, m, lvl) { // större hus och fler skydd på högre nivå
-  return { ground: sprite(72, 46, 36, 4, g => flat(g, 0.02, 0.02, 0.98, 0.98, kind === 'road' ? '#c4bba4' : '#b8ae9b')),
-    top: sprite(72, 90, 36, 52, g => {
-      const ns = m & 5 && !(m & 10);
-      if (kind === 'road') { box(g, 0.03, 0.03, 0.27, 0.27, 0, 1.5, '#cfc8b4'); box(g, 0.04, 0.04, 0.09, 0.26, 1, 13, '#7a9bab'); box(g, 0.02, 0.02, 0.28, 0.28, 13, 15, '#27598f'); const [x, y] = iso(0.3, 0.12); if (lvl > 1) { box(g, 0.74, 0.03, 0.97, 0.27, 0, 1.5, '#cfc8b4'); box(g, 0.76, 0.05, 0.95, 0.1, 1, 13, '#7a9bab'); box(g, 0.73, 0.02, 0.98, 0.28, 13, 15, '#27598f'); } if (lvl > 2) { box(g, 0.02, 0.73, 0.28, 0.98, 0, 15, '#e8e0cc'); box(g, 0.01, 0.72, 0.29, 0.99, 15, 18, '#27598f'); } g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); return; }
-      const S = (a, b, c, d, z0, z1, col, top) => (ns ? box(g, a, b, c, d, z0, z1, col, top) : box(g, b, a, d, c, z0, z1, col, top));
-      S(0, 0, 0.27, 1, 0, 3, '#cbc3b2'); S(0.03, 0.18, 0.2, 0.82, 3, 15, '#a63a26'); S(0, 0.12, 0.25, 0.88, 15, 18, '#54433d'); if (lvl > 1) { S(0.02, 0.36, 0.22, 0.64, 15, 25, '#a63a26'); S(0, 0.33, 0.25, 0.67, 25, 28, '#54433d'); } if (lvl > 2) { S(0.05, 0.43, 0.19, 0.57, 28, 40, '#f3efe4'); S(0.03, 0.41, 0.21, 0.59, 40, 43, '#4f7468'); }
+/** main är rutan med stationshuset, de andra perrongrutorna får bänkar, lampor och skärmtak. Varje nivå är mer utbyggd. */
+function stationS(kind, m, lvl, main) {
+  const ns = m & 5 && !(m & 10), stone = ['#b9ab8d', '#cbc3b2', '#ddd8cb'][lvl - 1], edge = ['#a89a7d', '#e9e2cf', '#f4ecd0'][lvl - 1];
+  return { ground: sprite(72, 46, 36, 4, g => flat(g, 0.02, 0.02, 0.98, 0.98, kind === 'road' ? ['#c4bba4', '#c9c3b2', '#d3cfc3'][lvl - 1] : ['#b8ae9b', '#bab3a4', '#c6c1b5'][lvl - 1])),
+    top: sprite(72, 110, 36, 72, g => {
+      if (kind === 'road') return busStop(g, lvl);
+      const S = (a, b, c, d, z0, z1, col, top) => (ns ? box(g, a, b, c, d, z0, z1, col, top) : box(g, b, a, d, c, z0, z1, col, top)), h = [2, 3, 4][lvl - 1];
+      const lamp = b => { S(0.2, b, 0.22, b + 0.02, h, h + 13, '#3d4246'); S(0.18, b - 0.02, 0.24, b + 0.04, h + 13, h + 15.5, '#ffe9a0'); }, bench = b => { S(0.08, b, 0.14, b + 0.16, h, h + 2.6, '#7a5836'); };
+      const roof = (b0, b1, col, z) => { for (const b of [b0 + 0.04, (b0 + b1) / 2, b1 - 0.07]) S(0.17, b, 0.195, b + 0.025, h, z, '#e8e4d8'); S(0.02, b0, 0.26, b1, z, z + 2.4, col); };
+      S(0, 0, 0.27, 1, 0, h, stone); S(0.245, 0, 0.27, 1, h, h + 0.4, edge);
+      if (lvl === 1) { // träperrong med en liten stuga
+        if (main) { S(0.03, 0.3, 0.19, 0.7, h, 12, FALU); S(0.01, 0.27, 0.22, 0.73, 12, 14.5, ROOF); } else { bench(0.25); lamp(0.72); }
+      } else if (lvl === 2) { // stenperrong, stationshus i två våningar och skärmtak
+        if (main) { S(0.02, 0.1, 0.19, 0.9, h, 15, FALU); S(0, 0.07, 0.22, 0.93, 15, 17.5, ROOF); S(0.02, 0.3, 0.2, 0.7, 17.5, 27, '#b8452e'); S(0, 0.27, 0.23, 0.73, 27, 30, ROOF); } else { bench(0.14); bench(0.6); roof(0.06, 0.94, '#7d4a35', 15); }
+      } else if (main) { // stor station med torn
+        S(0.01, 0.02, 0.2, 0.98, h, 22, '#d9b98a'); S(0, 0, 0.23, 1, 22, 24.5, '#4f7468'); S(0.02, 0.2, 0.2, 0.8, 24.5, 34, '#e4c79b'); S(0, 0.17, 0.23, 0.83, 34, 37, '#4f7468'); S(0.04, 0.4, 0.19, 0.6, 37, 54, '#efe2c6'); S(0.02, 0.37, 0.21, 0.63, 54, 57, '#4f7468'); S(0.08, 0.46, 0.15, 0.54, 57, 63, '#4f7468');
+        const [x, y] = ns ? iso(0.19, 0.5, 47) : iso(0.5, 0.19, 47); g.fillStyle = '#fffdf2'; g.strokeStyle = '#2b2620'; g.lineWidth = 0.8; g.beginPath(); g.ellipse(x, y, 2.6, 3, 0, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, y); g.lineTo(x + 1.3, y + 0.6); g.stroke();
+      } else { S(0.02, 0, 0.05, 1, h, 14, '#a9c4cc'); bench(0.12); bench(0.42); bench(0.72); roof(0, 1, '#4f7468', 17); S(0.1, 0, 0.18, 1, 19.4, 21.5, '#bcd6dc'); }
     }),
-    front: kind === 'rail' ? sprite(72, 60, 36, 18, g => { const ns = m & 5 && !(m & 10); ns ? box(g, 0.75, 0, 1, 1, 0, 3, '#cbc3b2') : box(g, 0, 0.75, 1, 1, 0, 3, '#cbc3b2'); }) : null };
+    front: kind === 'rail' ? sprite(72, 74, 36, 32, g => {
+      const S = (a, b, c, d, z0, z1, col, top) => (ns ? box(g, a, b, c, d, z0, z1, col, top) : box(g, b, a, d, c, z0, z1, col, top)), h = [2, 3, 4][lvl - 1];
+      if (lvl === 1) return main ? S(0.77, 0.1, 0.98, 0.9, 0, h, stone) : undefined; // enkel station: bara en brygga på andra sidan
+      S(0.75, 0, 1, 1, 0, h, stone); S(0.75, 0, 0.775, 1, h, h + 0.4, edge);
+      for (const b of lvl === 3 ? [0.2, 0.75] : [0.5]) { S(0.9, b, 0.92, b + 0.02, h, h + 12, '#3d4246'); S(0.88, b - 0.02, 0.94, b + 0.04, h + 12, h + 14.5, '#ffe9a0'); }
+      if (lvl === 3) S(0.86, 0.4, 0.97, 0.6, h, h + 3, '#6f9a4e', '#7fae58');
+    }) : null };
+}
+function busStop(g, lvl) { // hörnen är fria oavsett hur vägen går
+  const pole = (u, v) => { const [x, y] = iso(u, v); g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); g.fillStyle = '#2b2620'; g.fillRect(x - 1.8, y - 21.6, 3.6, 1.3); };
+  const shelter = (u, v) => { box(g, u, v, u + 0.24, v + 0.24, 0, 1.5, '#d6d0c0'); box(g, u + 0.02, v + 0.02, u + 0.06, v + 0.22, 1.5, 13, '#8fb4c4'); box(g, u + 0.08, v + 0.06, u + 0.13, v + 0.2, 1.5, 4.5, '#7a5836'); box(g, u + 0.2, v + 0.2, u + 0.22, v + 0.22, 1.5, 13, '#e8e4d8'); box(g, u - 0.01, v - 0.01, u + 0.25, v + 0.25, 13, 15, '#27598f'); };
+  if (lvl === 1) { box(g, 0.05, 0.05, 0.25, 0.25, 0, 1, '#b3a680'); box(g, 0.07, 0.08, 0.12, 0.22, 1, 3.6, '#7a5836'); pole(0.24, 0.14); return; } // stolpe och bänk
+  if (lvl === 2) { shelter(0.03, 0.03); pole(0.31, 0.12); shelter(0.73, 0.03); return; } // två väntkurer
+  box(g, 0.02, 0.02, 0.28, 0.28, 0, 2, '#d6d0c0'); box(g, 0.03, 0.03, 0.25, 0.25, 2, 32, '#e8e0cc'); for (const z of [5, 14, 23]) box(g, 0.025, 0.025, 0.258, 0.258, z, z + 5, '#6f93a3'); box(g, 0.01, 0.01, 0.28, 0.28, 32, 35, '#27598f'); box(g, 0.1, 0.1, 0.18, 0.18, 35, 41, '#f0c93a'); // terminal
+  shelter(0.73, 0.03); shelter(0.03, 0.73); pole(0.33, 0.12); box(g, 0.74, 0.74, 0.97, 0.97, 0, 2.5, '#cfc8b4'); box(g, 0.77, 0.77, 0.94, 0.94, 2.5, 5.5, '#6f9a4e', '#7fae58');
 }
 
 /** Lagerruta med 0-9 staplar av godset. */
@@ -425,13 +450,13 @@ export function makeSprites() {
   P.found = many(2, w => { SNOW = !!w; const r = sprite(72, 54, 36, 17, g => box(g, 0.02, 0.02, 0.98, 0.98, 0, LV, '#a39c8c', '#b3ac9a')); SNOW = false; return r; });
   P.yard = Object.fromEntries(Object.keys(CARGO).map(c => [c, many(10, n => sprite(76, 62, 36, 26, g => scene(g, () => yard(g, c, n))))]));
   const bent = (b, f) => { BITS = b; const r = f(); BITS = 0; return r; };
-  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x)))); P.stS = memo((k, m, l) => stationS(k, m, l));
+  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x)))); P.stS = memo((k, m, l, main) => stationS(k, m, l, main));
   for (let m = 0; m < 16; m++) { // alla väg- och spårformer i förväg, så att arken är klara från start
     for (let b = 0; b < ([3, 6, 9, 12].includes(m) ? 4 : 1); b++) {
       for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl, b); P.roadS(m, true, false, sl, b); P.railS(m, false, false, sl, b); if (m === 5 || m === 10) P.railS(m, false, true, sl, b); }
       P.roadS(m, false, true, 0, b); P.railS(m, true, false, 0, b);
     }
-    for (let l = 1; l < 4; l++) { P.stS('road', m, l); P.stS('rail', m, l); }
+    for (let l = 1; l < 4; l++) { P.stS('road', m, l, true); P.stS('rail', m, l, true); P.stS('rail', m, l, false); }
   }
   return P;
 }

@@ -31,7 +31,7 @@ test('järnväg kan korsa en diagonal väg och tvärtom, även med trafik', () =
 });
 
 test('signaler och mötesspår fungerar på diagonaler utan krockar', () => {
-  const S = blank(96), s = [[10, 10], [60, 60]].map(p => sim.placeStation(S, 'rail', at(S, ...p)).station); const r = sim.build(S, 'rail', s[0].i, s[1].i); assert.ok(r.ok);
+  const S = blank(96), s = [[10, 10], [60, 60]].map(p => sim.placeStation(S, 'rail', at(S, ...p), { len: 3 }).station); const r = sim.build(S, 'rail', s[0].i, s[1].i); assert.ok(r.ok);
   const mid = r.tiles[50]; assert.ok(sim.toggleSignal(S, mid).state); const f = (a, b) => sim.findPath(S, 'rail', s[a].i, s[b].i); assert.ok(!!f(0, 1) !== !!f(1, 0));
   const one = !!f(0, 1); assert.ok(sim.toggleSignal(S, mid).state); assert.equal(!!f(0, 1), !one); assert.equal(sim.toggleSignal(S, mid).state, 0);
   const p = sim.buildSiding(S, r.tiles[36], r.tiles[66]); assert.ok(p.ok, p.msg); assert.ok(p.wagons >= 6, `${p.wagons}`); assert.ok(f(0, 1) && f(1, 0));

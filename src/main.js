@@ -1,4 +1,4 @@
-import { sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX } from './data.js';
+import { sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX, TILE_WAGONS, PLATFORM_MAX, HOUSE_POP } from './data.js';
 import { createWorld, serialize, deserialize, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { Renderer } from './render.js';
@@ -12,7 +12,7 @@ const dot = c => `<i class="dot" style="background:${CARGO[c].color}"></i>`;
 const cargo = c => dot(c) + CARGO[c].name;
 const list = a => (a.length ? a.map(cargo).join(', ') : 'inget');
 
-let S = null, speed = 1, lastSpeed = 1, tool = 'look', panel = null, buy = null, fab = 'sagverk', anchor = -1, hover = -1, drag = null, follow = false, acc = 0;
+let S = null, speed = 1, lastSpeed = 1, tool = 'look', panel = null, buy = null, fab = 'sagverk', plat = { len: 3, dir: 1 }, doomed = null, anchor = -1, hover = -1, drag = null, follow = false, acc = 0;
 const R = new Renderer($('#map'), $('#mini'));
 const ui = { hover: -1, anchor: -1, marks: [] };
 
@@ -27,8 +27,8 @@ const TOOLS = [
   ['siding', 'Mötesspår', '<path d="M2 17h20M4 17c4 0 3-9 7-9h2c4 0 3 9 7 9"/>', 'Dra längs ett spår som redan finns. Ett spår till byggs bredvid, med signaler. Dra från station till station för dubbelspår.'],
   ['signal', 'Signal', '<path d="M12 21v-7M8 21h8M9 3h6v11H9zM12 6.5v.1M12 10.5v.1"/>', 'Klicka på ett spår. Tåg kan bara passera i pilens riktning. Klicka igen för att vända signalen, en tredje gång för att ta bort den.'],
   ['stRoad', 'Hållplats', '<path d="M6 21V9M4 4h12v6H4zM19 21v-9M16 12h5"/>', 'Placera på en väg eller intill en, nära det du vill hämta eller leverera.'],
-  ['stRail', 'Station', '<path d="M3 11 12 4l9 7M5 10v7h14v-7M3 20h18M10 17v-4h4v4"/>', 'Placera på spåret eller intill det, nära det du vill hämta eller leverera.'],
-  ['raze', 'Riv', '<path d="M4 20h16M7 20 6 9l5-5 7 4-1 12M9 11l3 3M14 9l-3 6"/>', 'Klicka eller dra över väg, spår och hållplatser som ska bort.'],
+  ['stRail', 'Station', '<path d="M3 11 12 4l9 7M5 10v7h14v-7M3 20h18M10 17v-4h4v4"/>', 'Välj perrongens längd i rutan. R vrider den. Placera på spåret eller intill det.'],
+  ['raze', 'Riv', '<path d="M4 20h16M7 20 6 9l5-5 7 4-1 12M9 11l3 3M14 9l-3 6"/>', 'Klicka eller dra över väg, spår och hållplatser som ska bort. Hus rivs ett i taget och kostar mer.'],
   ['level', 'Plana mark', '<path d="M3 19h18M3 14h18M7 10V4M5 6l2-2 2 2M17 4v6M15 8l2 2 2-2"/>', 'Dra över ytan som ska bli plan. Den får samma höjd som rutan där du börjar. Klicka två gånger på samma ruta för att plana bara den.'],
   ['fab', 'Bygg fabrik', '<path d="M3 20V10l5 3v-3l5 3V9l3 2V4h4v16zM7 17v.1M11 17v.1M15 17v.1"/>', 'Välj fabrik i rutan och klicka där den ska stå.'],
   null,
@@ -47,7 +47,7 @@ const kindOf = t => (t === 'road' || t === 'stRoad' || t === 'tunRoad' ? 'road' 
 function setTool(t) {
   tool = t; anchor = -1; ui.preview = ui.ghost = null; ui.radius = null; ui.bad = false;
   if (t !== 'look' && t !== 'pick' && buy) { buy = null; show(null); }
-  if (t === 'fab') show({ type: 'fab' }); else if (panel?.type === 'fab') show(null);
+  if (t === 'fab') show({ type: 'fab' }); else if (t === 'stRail') show({ type: 'plat' }); else if (panel?.type === 'fab' || panel?.type === 'plat') show(null);
   document.querySelectorAll('#tools button').forEach(b => { const on = b.dataset.tool === t || (t === 'pick' && b.dataset.tool === 'buy'); b.classList.toggle('on', on); });
   hint(t === 'look' ? '' : t === 'pick' ? (buy?.edit ? 'Klicka på en hållplats på kartan för att lägga till den i rutten.' : 'Klicka på hållplatserna i den ordning fordonet ska besöka dem.') : TOOLS.find(x => x?.[0] === t)[3]);
   updateHover();
@@ -76,12 +76,14 @@ function updateHover() {
     const p = sim.planTunnel(S, kindOf(tool), hover); ui.bad = !p.ok;
     if (p.ok) { ui.preview = { tiles: p.tiles, ok: p.cost <= S.money }; hint(`Tunnel på ${p.tiles.length} rutor, ${kr(p.cost)}${p.cost > S.money ? '. Du har inte råd.' : ''}`, p.cost > S.money); } else hint(p.msg);
   } else if (tool === 'stRoad' || tool === 'stRail') {
-    const k = kindOf(tool), c = sim.canStation(S, k, hover); ui.radius = { i: hover, kind: k }; ui.bad = !c.ok;
+    const k = kindOf(tool), c = sim.canStation(S, k, hover, plat); ui.radius = { i: hover, kind: k, tiles: c.tiles }; if (k === 'rail') ui.preview = { tiles: c.tiles, ok: c.ok }; ui.bad = !c.ok;
     if (!c.ok) hint(c.msg, true);
-    else { const a = sim.catchment(S, k, hover), n = x => (x.length ? x.map(q => CARGO[q].name.toLowerCase()).join(', ') : 'inget'); hint(`Hämtar: ${n(a.supply)}. Tar emot: ${n(a.accept)}. Kostar ${kr(c.cost)}.`); }
-  }
+    else { const a = sim.catchment(S, k, hover, 1, c.tiles), n = x => (x.length ? x.map(q => CARGO[q].name.toLowerCase()).join(', ') : 'inget'); hint(`Hämtar: ${n(a.supply)}. Tar emot: ${n(a.accept)}. Kostar ${kr(c.cost)}.`); }
+  } else if (tool === 'raze' && S.occ[hover] === 1) {
+    const h = sim.townOfHouse(S, hover)?.houses.find(q => q.i === hover); if (h) hint(`Riva huset: ${kr(sim.houseCost(h))}, ${num(HOUSE_POP[h.l])} invånare flyttar.`);
+  } else if (tool === 'raze') hint(TOOLS.find(x => x?.[0] === 'raze')[3]);
 }
-function selRadius() { const s = panel?.type === 'station' && sim.byId(S.stations, panel.id); if (s) ui.radius = { i: s.i, kind: s.kind, lvl: s.lvl }; }
+function selRadius() { const s = panel?.type === 'station' && sim.byId(S.stations, panel.id); if (s) ui.radius = { i: s.i, kind: s.kind, lvl: s.lvl, tiles: sim.tilesOf(s) }; }
 
 // --- Mus och pek ---
 const map = $('#map'), ptr = new Map(); let pinch = null;
@@ -122,11 +124,18 @@ const up = e => {
 map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
 map.addEventListener('pointerleave', () => { if (!drag) { hover = -1; updateHover(); } });
 map.addEventListener('wheel', e => { e.preventDefault(); R.zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * (e.ctrlKey ? 0.012 : 0.004)), e.clientX, e.clientY); }, { passive: false });
-function raze(i, quiet) { if (i < 0) return; const r = sim.demolish(S, i); if (!r.ok && !quiet) toast(r.msg); refresh(); }
+function raze(i, quiet) {
+  if (i < 0) return;
+  if (S.occ[i] === 1 && !quiet) { // hus kräver ett andra klick
+    const h = sim.townOfHouse(S, i)?.houses.find(q => q.i === i); if (!h) return;
+    if (doomed?.i !== i || performance.now() - doomed.t > 6000) { doomed = { i, t: performance.now() }; return toast(`Klicka en gång till för att riva huset. Det kostar ${kr(sim.houseCost(h))} och ${num(HOUSE_POP[h.l])} invånare flyttar.`); }
+    doomed = null; const r = sim.razeHouse(S, i); if (tell(r)) toast(`Huset är rivet. ${r.town.name} har nu ${num(r.town.pop)} invånare.`); return refresh();
+  }
+  const r = sim.demolish(S, i); if (!r.ok && !quiet) toast(r.msg); refresh(); }
 function stationNear(i, kind) { const n = S.size; return S.stations.filter(s => !kind || s.kind === kind).map(s => [Math.max(Math.abs(s.i % n - i % n), Math.abs((s.i / n | 0) - (i / n | 0))), s]).filter(a => a[0] <= 1).sort((a, b) => a[0] - b[0])[0]?.[1]; }
 function click(i, x, y) {
   if (i < 0) return;
-  if (tool === 'stRoad' || tool === 'stRail') { const r = sim.placeStation(S, kindOf(tool), i); if (tell(r)) { toast(`${r.station.name} är klar.`, true); updateHover(); refresh(); } return; }
+  if (tool === 'stRoad' || tool === 'stRail') { const r = sim.placeStation(S, kindOf(tool), i, plat); if (tell(r)) { toast(`${r.station.name} är klar.`, true); updateHover(); refresh(); } return; }
   if (tool.startsWith('tun')) { const r = sim.buildTunnel(S, kindOf(tool), i); if (tell(r)) toast('Tunneln är klar. Anslut väg eller spår till mynningarna.', true); updateHover(); return refresh(); }
   if (tool === 'fab') { const r = sim.buildIndustry(S, fab, i); if (tell(r)) { toast(`${r.industry.name} är klar.`, true); setTool('look'); show({ type: 'industry', id: r.industry.id }); } return refresh(); }
   if (tool === 'signal') { tell(sim.toggleSignal(S, i)); return refresh(); }
@@ -146,9 +155,11 @@ function addStop(id) {
   o.splice(at, 0, id); if (buy.at !== undefined) buy.at = at + 1 >= o.length ? undefined : at + 1;
 }
 function labels(on = R.labelsOn === false) { R.labelsOn = on; const b = $('#labelBtn'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); try { localStorage.setItem('transporteria.labels', on ? 1 : 0); } catch { /* minns inte valet */ } }
+/** Genomskinliga hus, så att vägar och fordon bakom dem syns. */
+function glass(on = !R.glass) { R.glass = on; const b = $('#glassBtn'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
 function turn(k) { if (!S) return; R.rotate(S, k); hover = -1; updateHover(); }
 function grid(on = !R.grid) { R.grid = on; const b = $('#gridBtn'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); try { localStorage.setItem('transporteria.grid', on ? 1 : 0); } catch { /* minns inte valet */ } }
-$('#turnL').onclick = () => turn(1); $('#turnR').onclick = () => turn(-1); $('#gridBtn').onclick = () => grid(); $('#labelBtn').onclick = () => labels();
+$('#turnL').onclick = () => turn(1); $('#turnR').onclick = () => turn(-1); $('#gridBtn').onclick = () => grid(); $('#labelBtn').onclick = () => labels(); $('#glassBtn').onclick = () => glass();
 let labelPref = null; try { labelPref = localStorage.getItem('transporteria.labels'); } catch { /* standard: på */ } labels(labelPref !== '0');
 R.still = matchMedia('(prefers-reduced-motion:reduce)').matches; try { grid(localStorage.getItem('transporteria.grid') === '1'); } catch { /* standard: av */ }
 const keys = new Set();
@@ -158,7 +169,7 @@ addEventListener('keydown', e => {
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return setSpeed(speed ? 0 : lastSpeed); }
   const n = '1234567890'.indexOf(e.key); if (n >= 0 && !e.metaKey && !e.ctrlKey) return setTool(TOOLS[n][0]);
   if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) return setTool('level');
-  if (!e.metaKey && !e.ctrlKey && !e.repeat) { const k = e.key.toLowerCase(); if (k === 'q' || k === 'e') return turn(k === 'q' ? 1 : -1); if (k === 'g') return grid(); if (k === 't') return labels(); if (k === 'l') return show({ type: 'places' }); if (k === 'f') return setTool('fab'); }
+  if (!e.metaKey && !e.ctrlKey && !e.repeat) { const k = e.key.toLowerCase(); if (k === 'q' || k === 'e') return turn(k === 'q' ? 1 : -1); if (k === 'g') return grid(); if (k === 't') return labels(); if (k === 'h') return glass(); if (k === 'r' && tool === 'stRail') { plat.dir ^= 1; updateHover(); return renderPanel(); } if (k === 'l') return show({ type: 'places' }); if (k === 'f') return setTool('fab'); }
   if (!e.metaKey && !e.ctrlKey) keys.add(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); keys.delete(e.key.toLowerCase()); });
@@ -222,11 +233,16 @@ const V = {
   },
   tile() { const i = panel.i; return `<h2>${S.road[i] ? 'Väg' : S.rail[i] ? 'Järnväg' : TERRAIN_NAME[S.terrain[i]]}${S.portal[i] ? ' i tunnel' : ''}</h2><p class="mute">${S.road[i] || S.rail[i] ? 'Byggd av ditt bolag.' : S.terrain[i] === 0 ? 'Vägar och spår över vatten byggs som broar.' : 'Fri mark att bygga på.'}</p>${S.road[i] || S.rail[i] || S.occ[i] ? '' : `<h3>Kostnad per ruta här</h3>${row('Väg', kr(sim.tileCost(S, 'road', i)))}${row('Järnväg', kr(sim.tileCost(S, 'rail', i)))}`}`; },
   town() {
-    const t = sim.byId(S.towns, panel.id), rec = c => t.recv[c] !== undefined && S.day - t.recv[c] < 60, g = sim.growthRate(S, t) / (1 + Math.sqrt(t.pop) / 25), pace = g < 0.01 ? '<span class="neg">Står nästan still</span>' : g < 0.12 ? 'Måttlig' : g < 0.2 ? 'Snabb' : 'Mycket snabb';
+    const t = sim.byId(S.towns, panel.id), rec = c => t.recv[c] !== undefined && S.day - t.recv[c] < 60, g = sim.growthRate(S, t) / sim.sizeFactor(t), pace = g < 0.003 ? '<span class="neg">Står nästan still</span>' : g < 0.025 ? 'Måttlig' : g < 0.045 ? 'Snabb' : 'Mycket snabb';
     return `<h2>${esc(t.name)}</h2><p class="mute">${sim.townKind(t)} med ${num(t.pop)} invånare i ${t.houses.length} hus</p>${t.hist.length > 1 ? row('Tillväxt senaste året', `${t.pop < t.hist[0] ? '' : '+'}${num(t.pop - t.hist[0])} ${trendTxt(t)}`) : ''}${row('Tillväxttakt', pace)}
     ${row('Affärer', num(sim.shopsOf(t)))}${row('Bensinstationer', num(S.industries.filter(o => o.type === 'bensin' && o.town === t.id).length))}${row('Bilar på gatorna', num(S.cars.filter(c => c.t === t.id).length))}
     <h3>Växer snabbare med leveranser av</h3>${['pass', 'post', 'mat', 'varor', 'bransle'].map(c => row(cargo(c), rec(c) ? '<span class="pos">Får leveranser</span>' : '<span class="mute">Saknas</span>')).join('')}
     <p class="mute">Gäller leveranser de senaste 60 dagarna till en hållplats nära minst tre hus. Livsmedel och varor tas bara emot nära affärer, bränsle bara vid bensinstationer.</p><div class="btns"><button data-a="go" data-i="${t.y * S.size + t.x}">Visa på kartan</button></div>`;
+  },
+  plat() {
+    const L = Array.from({ length: PLATFORM_MAX }, (_, k) => k + 1);
+    return `<h2>Bygg station</h2><p class="mute">Ett tåg får ha högst så många vagnar som ryms vid den kortaste perrongen på rutten.</p><h3>Perrongens längd</h3>${L.map(n => `<button class="model ${n === plat.len ? 'on' : ''}" data-a="plen" data-k="${n}"><b><span>${n * TILE_WAGONS} vagnar</span><span>${kr(PRICE.station.rail + PRICE.platform * (n - 1))}</span></b>${n} ${n > 1 ? 'rutor' : 'ruta'}</button>`).join('')}
+    <h3>Riktning</h3><div class="btns"><button data-a="pdir">Vrid perrongen (R)</button></div><p class="mute">Ligger det redan ett rakt spår på platsen följer perrongen spåret. Priset är utan mark och spår.</p>`;
   },
   fab() {
     const T = Object.keys(PRICE.industry);
@@ -247,7 +263,7 @@ const V = {
   },
   station() {
     const s = sim.byId(S.stations, panel.id); if (!s) return null; const up = sim.upgradeCost(s), vs = S.vehicles.filter(v => v.orders.includes(s.id)), has = c => (c === 'pass' || c === 'post' ? s.wait[c] : s.cat.inds.reduce((a, id) => a + (sim.byId(S.industries, id).stock[c] || 0), 0));
-    return `<h2>${esc(s.name)}</h2><p class="mute">${s.kind === 'road' ? 'Hållplats' : 'Järnvägsstation'}</p>${row('Nivå', `${s.lvl} av 3`)}${row('Räckvidd', `${radiusOf(s)} rutor åt varje håll`)}${up ? `<div class="btns"><button data-a="upSt" ${up <= S.money ? '' : 'disabled'}>Uppgradera, räckvidd ${RADIUS[s.kind][s.lvl]} rutor (${kr(up)})</button></div>` : ''}<h3>Att hämta</h3>${s.cat.supply.map(c => row(cargo(c), `${num(has(c))} ${CARGO[c].unit}${sim.stationCost(S, s, c) ? `, ${kr(sim.stationCost(S, s, c))} per ton` : ''}`)).join('') || '<p class="mute">Ingen industri eller bebyggelse inom räckhåll.</p>'}
+    return `<h2>${esc(s.name)}</h2><p class="mute">${s.kind === 'road' ? 'Hållplats' : 'Järnvägsstation'}</p>${row('Nivå', `${s.lvl} av 3`)}${row('Räckvidd', `${radiusOf(s)} rutor åt varje håll`)}${s.kind === 'rail' ? platRow(s) : ''}${up ? `<div class="btns"><button data-a="upSt" ${up <= S.money ? '' : 'disabled'}>Uppgradera, räckvidd ${RADIUS[s.kind][s.lvl]} rutor (${kr(up)})</button></div>` : ''}<h3>Att hämta</h3>${s.cat.supply.map(c => row(cargo(c), `${num(has(c))} ${CARGO[c].unit}${sim.stationCost(S, s, c) ? `, ${kr(sim.stationCost(S, s, c))} per ton` : ''}`)).join('') || '<p class="mute">Ingen industri eller bebyggelse inom räckhåll.</p>'}
     ${s.lots.some(l => l.n >= 1) || s.xin?.length ? `<h3>Omlastning</h3>${s.lots.filter(l => l.n >= 1).map(l => row(cargo(l.c), `${num(Math.floor(l.n))} av ${TRANSFER_MAX[s.kind]} ${CARGO[l.c].unit}`)).join('') || '<p class="mute">Inget gods väntar just nu.</p>'}` : ''}${s.links?.length ? `<p class="mute">Delar omlastningsgods med ${s.links.map(id => esc(sim.byId(S.stations, id)?.name)).join(' och ')}.</p>` : ''}
     <h3>Tar emot</h3><p>${list(s.cat.accept)}</p><h3>Fordon hit</h3>${vs.map(vehBtn).join('') || '<p class="mute">Inga ännu.</p>'}<div class="btns"><button class="pri" data-a="buyHere">Köp fordon härifrån</button></div>`;
   },
@@ -274,13 +290,13 @@ const V = {
     <h3>Vad godset kostar</h3><p>Du köper godset när det lastas och får tillbaka priset plus frakt när det levereras. Dyrare gods ger mer betalt per ruta. Är kassan tom köps godset på kredit. Priserna gäller per ton.</p>
     <table><tr><th>Gods</th><th>Inköp</th><th>Frakt per ruta</th></tr>${Object.keys(CARGO).filter(c => CARGO[c].cost).sort((a, b) => CARGO[a].cost - CARGO[b].cost).map(c => `<tr><td>${cargo(c)}</td><td>${kr(CARGO[c].cost)}</td><td>${rate(CARGO[c].rate)}</td></tr>`).join('')}</table>
     <h3>Vad marken kostar</h3><table><tr><th>Mark</th><th>Väg</th><th>Järnväg</th></tr>${LAND.map(t => `<tr><td>${TERRAIN_NAME[t]}</td><td>${kr(PRICE.road * PRICE.terrain[TERRAIN[t]])}</td><td>${kr(PRICE.rail * PRICE.terrain[TERRAIN[t]])}</td></tr>`).join('')}</table><p class="mute">Priset gäller per ruta. I en sluttning kostar det ${Math.round((PRICE.slope - 1) * 100)} % mer.</p>
-    <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
+    <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Perrongens längd avgör hur många vagnar tågen får ha, ${TILE_WAGONS} per ruta. Längden väljs när stationen byggs. Klicka på stationen för att förlänga den.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
     <h3>Omlastning</h3><p>Välj Omlasta vid ett stopp när du köper fordon. Godset lagras där tills ett annat fordon hämtar det, även från en station högst tre rutor bort. Betalningen kommer när godset når mottagaren.</p>
-    <h3>Räckvidd</h3><p>Hållplatser når ${RADIUS.road[0]} rutor åt varje håll och stationer ${RADIUS.rail[0]}. Klicka på en av dina för att uppgradera den i två steg, till högst ${RADIUS.road[2]} respektive ${RADIUS.rail[2]} rutor. Underhållet ökar med nivån.</p>
-    <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa. Då breder de ut sig, och med tiden kommer högre hus i centrum, med fler resenärer, mer post och tätare trafik.</p>
+    <h3>Räckvidd</h3><p>Hållplatser når ${RADIUS.road[0]} rutor åt varje håll och stationer ${RADIUS.rail[0]}. Klicka på en av dina för att uppgradera den i två steg, till högst ${RADIUS.road[2]} respektive ${RADIUS.rail[2]} rutor. Byggnaderna blir större och underhållet ökar med nivån.</p>
+    <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa. Då breder de ut sig, och med tiden kommer högre hus i centrum, med fler resenärer, mer post och tätare trafik. De växer helst mot hållplatser, industrier och vägar du byggt.</p><p>Hus i vägen kan rivas med verktyget Riv. Det är dyrt och orten tappar invånarna.</p>
     <p>Livsmedel och varor säljs i affärerna och bränsle på bensinstationerna. Hållplatsen måste ligga nära dem. Passagerare och post kan åka inom en by eller mellan byar.</p>
     <h3>Egna fabriker</h3><p>Verktyget Bygg fabrik placerar en egen fabrik eller bensinstation. Den kostar mycket, men varorna därifrån är gratis att hämta.</p>
-    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p>`;
+    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, H gör husen genomskinliga, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p>`;
   },
   buy() {
     const b = buy, e = b.edit, m = sim.modelOf(b.model), wag = b.kind === 'rail', use = useful(), here = '<li class="here">Nytt stopp hamnar här</li>'; let h = `<h2>${e ? 'Ändra rutt' : 'Köp fordon'}</h2>`;
@@ -294,12 +310,15 @@ const V = {
     }
     if (e && b.mates.length) h += `<p><label><input type="checkbox" data-a="all" ${b.all ? 'checked' : ''}>Ändra även ${b.mates.length === 1 ? 'fordonet' : `de ${b.mates.length} andra fordonen`} med samma rutt</label></p>`;
     const warn = b.orders.length > 1 && b.cargos.length ? sim.checkRoute(S, b.kind, b.orders, b.cargos, b.drop) : [], cost = sim.vehiclePrice(b.model, b.cargos) * b.count;
+    const was = e ? sim.byId(S.vehicles, e)?.orders || [] : [], mates = e && b.all ? b.mates.map(id => sim.byId(S.vehicles, id)?.cargos.length || 0) : []; // ett tåg som redan går får behålla sina stopp
+    const short = wag ? sim.shortPlatform(S, b.orders.filter(id => !was.includes(id)), Math.max(b.cargos.length, ...mates)) : ''; if (short) warn.push(short);
     h += warn.map(w => `<div class="note bad">${esc(w)}</div>`).join('');
     if (!e && !warn.length) h += estimate(b, m);
-    const ok = b.orders.length > 1 && new Set(b.orders).size > 1 && b.cargos.length;
+    const ok = b.orders.length > 1 && new Set(b.orders).size > 1 && b.cargos.length && !short;
     return h + `<div class="btns"><button class="pri" data-a="${e ? 'saveOrders' : 'doBuy'}" ${ok && (e || cost <= S.money) ? '' : 'disabled'}>${e ? 'Spara rutt' : 'Köp för ' + kr(cost)}</button><button data-a="cancel">Avbryt</button></div>`;
   },
 };
+function platRow(s) { const p = sim.planExtend(S, s), full = sim.tilesOf(s).length >= PLATFORM_MAX; return row('Perrong', `${sim.wagonsAt(s)} vagnar`) + (p.ok ? `<div class="btns"><button data-a="extSt" ${p.cost <= S.money ? '' : 'disabled'}>Förläng till ${sim.wagonsAt(s) + TILE_WAGONS} vagnar (${kr(p.cost)})</button></div>` : full ? '' : `<p class="mute">${esc(p.msg)}</p>`); }
 const vehBtn = v => `<button class="veh" data-a="veh" data-i="${v.id}"><span>${esc(v.name)}<small>${esc(holdName(v))}. ${esc(status(v))}</small></span>${signed(v.year)}</button>`;
 const LAND = TERRAIN.map((_, t) => t).sort((a, b) => PRICE.terrain[TERRAIN[a]] - PRICE.terrain[TERRAIN[b]]);
 let lastHtml = '';
@@ -326,7 +345,7 @@ $('#panel').addEventListener('click', e => {
     drop() { const id = +k; buy.drop = buy.drop.includes(id) ? buy.drop.filter(x => x !== id) : [...buy.drop, id]; },
     clone() { const r = sim.cloneVehicle(S, v); if (tell(r)) toast(`${r.vehicle.name} är köpt.`, true); }, orders() { startBuy(v); }, stop() { v.stopped = !v.stopped; }, follow() { follow = !follow; },
     ptab() { list2.tab = k; }, place() { const o = sim.byId(k === 'town' ? S.towns : S.industries, +i); show({ type: k, id: o.id }); R.center(S, o.y * S.size + o.x); }, upSt() { const s = sim.byId(S.stations, panel.id); if (tell(sim.upgradeStation(S, s))) { toast(`${s.name} når nu ${radiusOf(s)} rutor åt varje håll.`, true); selRadius(); } },
-    fab() { fab = k; updateHover(); }, sellInd() { if (tell(sim.sellIndustry(S, sim.byId(S.industries, panel.id)))) show(null); },
+    fab() { fab = k; updateHover(); }, plen() { plat.len = +k; updateHover(); }, pdir() { plat.dir ^= 1; updateHover(); }, extSt() { const s = sim.byId(S.stations, panel.id); if (tell(sim.extendStation(S, s))) { toast(`Perrongen vid ${s.name} rymmer nu ${sim.wagonsAt(s)} vagnar.`, true); selRadius(); } }, sellInd() { if (tell(sim.sellIndustry(S, sim.byId(S.industries, panel.id)))) show(null); },
     sell() { sim.sellVehicle(S, v); show(null); }, loan() { tell(sim.borrow(S, 1)); }, repay() { tell(sim.borrow(S, -1)); },
     kind() { buy.kind = k; buy.orders = []; buy.drop = []; buy.userCargo = false; defaults(); updateHover(); }, ins() { buy.at = buy.at === +k || +k >= buy.orders.length ? undefined : +k; }, rm() { buy.orders.splice(+k, 1); if (buy.at !== undefined) { if (buy.at > +k) buy.at--; if (buy.at < 1 || buy.at >= buy.orders.length) buy.at = undefined; } buy.drop = buy.drop.filter(x => buy.orders.includes(x)); },
     model() { buy.model = k; const m = sim.modelOf(k); if (m.kind === 'road') { if (!m.cargo.includes(buy.cargos[0])) { buy.cargos = [useful().find(c => m.cargo.includes(c)) || m.cargo[0]]; buy.userCargo = false; } buy.full = m.cargo.length > 1; } else buy.cargos.length = Math.min(buy.cargos.length, m.wagons); },

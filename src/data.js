@@ -19,11 +19,11 @@ export const CARGO = {
 
 // prod = ton/månad för råvaror. recipe = förädling per steg, cap = max steg/dag
 export const INDUSTRY = {
-  kolgruva:     { name: 'Kolgruva',         out: 'kol',    prod: 110, n: 3 },
-  jarngruva:    { name: 'Järngruva',        out: 'malm',   prod: 110, n: 3 },
-  skogsbruk:    { name: 'Skogsbruk',        out: 'timmer', prod: 100, n: 3 },
-  bondgard:     { name: 'Bondgård',         out: 'sad',    prod: 90,  n: 3 },
-  oljekalla:    { name: 'Oljekälla',        out: 'olja',   prod: 90,  n: 2 },
+  kolgruva:     { name: 'Kolgruva',         out: 'kol',    prod: 60, n: 3 },
+  jarngruva:    { name: 'Järngruva',        out: 'malm',   prod: 60, n: 3 },
+  skogsbruk:    { name: 'Skogsbruk',        out: 'timmer', prod: 55, n: 3 },
+  bondgard:     { name: 'Bondgård',         out: 'sad',    prod: 50,  n: 3 },
+  oljekalla:    { name: 'Oljekälla',        out: 'olja',   prod: 50,  n: 2 },
   stalverk:     { name: 'Stålverk',         recipe: { in: { malm: 2, kol: 1 }, out: { stal: 2 } }, cap: 8, n: 2 },
   sagverk:      { name: 'Sågverk',          recipe: { in: { timmer: 1 }, out: { virke: 1 } }, cap: 16, n: 2 },
   livsmedel:    { name: 'Livsmedelsfabrik', recipe: { in: { sad: 1 }, out: { mat: 1 } }, cap: 16, n: 2 },
@@ -65,14 +65,19 @@ export const PRICE = {
   link: 150, demolish: 200, signal: 800, slope: 1.4,
   level: 1200, blast: 9000, // per hörn och nivå som flyttas, och per bergruta som sprängs bort
   tunnel: { road: 9000, rail: 20000 }, // per ruta, mot 1 000 och 2 600 på plan mark
-  station: { road: 6000, rail: 22000 }, upgrade: { road: [15000, 40000], rail: [60000, 150000] }, // till nivå 2 och 3
-  upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, tunnel: 400 }, // per år
+  station: { road: 6000, rail: 22000 }, platform: 6000, // per perrongruta utöver den första
+  house: { base: 5000, pop: 400 }, // rivning av hus: grundpris och pris per invånare
+  upgrade: { road: [15000, 40000], rail: [60000, 150000] }, // till nivå 2 och 3
+  upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, platform: 300, tunnel: 400 }, // per år
   // Egna fabriker: byggpris, årlig drift som andel av priset och vad man får tillbaka vid försäljning
   industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
   loanStep: 100000, loanMax: 1000000, interest: 0.05,
 };
 export const STOCK_MAX = 500;                     // färdigt gods per industri
 export const TRANSFER_MAX = { road: 200, rail: 400 }; // omlastningsgods per sort och station
+export const TILE_WAGONS = 2, PLATFORM_MAX = 6;     // vagnar per perrongruta, och längsta perrongen i rutor
+export const PROD_GROW = 4;                       // så många gånger startvärdet kan en industri öka
+export const TRIPS = { pass: 0.02, post: 0.006, days: 15 }; // resor och post per invånare och dag, och hur många dagar kön rymmer
 export const LINK_RADIUS = 3;                     // stationer så här nära delar omlastningsgods
 export const RADIUS = { road: [3, 4, 5], rail: [5, 7, 9] }; // räckvidd i rutor åt varje håll på nivå 1, 2 och 3
 export const radiusOf = s => RADIUS[s.kind][(s.lvl || 1) - 1];

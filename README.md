@@ -8,7 +8,9 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 
 - Kartan kan vridas i steg om 90 grader, hela varvet runt. Byggnaderna är ritade från fyra håll. Rutnät och etiketter på orter, industrier, lager och fordon slås av och på i toppraden.
 - Vägar och järnvägar kan gå rakt och diagonalt.
-- Hållplatser når 3 rutor åt varje håll och stationer 5. Båda kan uppgraderas i två steg, till högst 5 respektive 9 rutor.
+- Hållplatser når 3 rutor åt varje håll och stationer 5. Båda kan uppgraderas i två steg, till högst 5 respektive 9 rutor. Byggnaderna blir större för varje nivå.
+- Järnvägsstationer byggs med vald perronglängd, från 2 till 12 vagnar. Den kortaste perrongen på rutten avgör hur långt tåget får vara. Perronger kan förlängas i efterhand.
+- Hus kan göras genomskinliga, så att vägarna bakom syns, och rivas mot en kostnad.
 - Åar som rinner från inlandet till sjöar och hav. Orterna bygger egna broar när de växer.
 - En lista över orter och industrier som kan sorteras på storlek eller tillgängligt gods, bokstavsordning och tillväxt.
 - Stopp kan läggas till och tas bort mitt i en rutt utan att fordonet börjar om.
@@ -16,7 +18,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Egna fabriker och bensinstationer. De är dyra att bygga, men varorna därifrån är gratis att hämta.
 - Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.
 - Fem råvaror, fem förädlande industrier och byar som köper livsmedel och varor i affärer och bränsle på bensinstationer.
-- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter. De växer främst på ytan. Med tiden kommer höghus i centrum, som mest en tredjedel av husen. Ju tätare orten är, desto mer trafik.
+- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter. De växer främst på ytan, och helst mot hållplatser, industrier och vägar. Med tiden kommer höghus i centrum, som mest en tredjedel av husen. Ju tätare orten är, desto mer trafik.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.

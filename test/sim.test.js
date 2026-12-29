@@ -13,7 +13,7 @@ function spot(S, kind, o) { // ledig ruta intill industrin eller byn
   }
 }
 function connect(S, kind, a, b) {
-  const s = [a, b].map(o => sim.placeStation(S, kind, spot(S, kind, o)));
+  const s = [a, b].map(o => sim.placeStation(S, kind, spot(S, kind, o), { len: 2 }));
   assert.ok(s[0].ok && s[1].ok);
   const r = sim.build(S, kind, s[0].station.i, s[1].station.i); assert.ok(r.ok, r.msg);
   return s.map(x => x.station.id);
@@ -66,7 +66,7 @@ test('byar utan transporter står nästan still, med service växer de', () => {
   t.recv = {}; const u = S.towns[4]; const end = S.day + 1095;
   while (S.day < end) { u.recv = { pass: S.day, post: S.day }; sim.tick(S); }
   S.towns.forEach((x, i) => { if (x !== u) assert.ok(x.pop >= p0[i] - 20 && x.pop < p0[i] * 1.3 + 50, `${x.name} ${p0[i]} ${x.pop}`); });
-  assert.ok(u.pop > p0[4] * 1.8, `${p0[4]} ${u.pop}`);
+  assert.ok(u.pop > p0[4] * 1.15 && u.pop < p0[4] * 2, `${p0[4]} ${u.pop}`);
   console.log('byar:', S.towns.map((x, i) => `${x.name} ${p0[i]}→${x.pop}`).join(', '));
 });
 

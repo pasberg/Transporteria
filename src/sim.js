@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, GRASS, HOUSE_POP, START_DATE } from './data.js';
+import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, GRASS, HOUSE_POP, START_DATE } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -15,7 +15,13 @@ export const seasonAge = S => { const d = dateOf(S), m = d.getUTCMonth(); return
 export const seasonFactor = (S, c) => SEASON[seasonOf(S)].prod[c] ?? 1;
 export const modelOf = id => MODELS.find(m => m.id === id);
 export const byId = (list, id) => list.find(o => o.id === id);
-export const stationAt = (S, i) => S.stations.find(s => s.i === i);
+/** Rutorna en station täcker. Hållplatser täcker en, järnvägsstationer lika många som perrongen är lång. */
+export const tilesOf = s => s.tiles || [s.i];
+const INDEX = new WeakMap();
+/** Karta från ruta till station. Räknas om när listan med stationer byts ut eller växer. */
+export function stTiles(S) { let c = INDEX.get(S.stations); if (!c || c.n !== S.stations.length) INDEX.set(S.stations, c = { n: S.stations.length, m: new Map(S.stations.flatMap(s => tilesOf(s).map(i => [i, s]))) }); return c.m; }
+export const stationAt = (S, i) => stTiles(S).get(i);
+export const wagonsAt = s => tilesOf(s).length * TILE_WAGONS;
 export const industryAt = (S, i) => { const x = i % S.size, y = i / S.size | 0; return S.industries.find(o => o.yard === i || x >= o.x && x < o.x + sizeOfIndustry(o) && y >= o.y && y < o.y + sizeOfIndustry(o)); };
 export const sizeOf = S => S.size * S.size;
 export const townOfHouse = (S, i) => S.towns.find(t => t.houses.some(h => h.i === i));
@@ -47,10 +53,13 @@ export class Heap {
   }
   get size() { return this.a.length; }
 }
+/** Går kanten d in från sidan mitt på en perrong? Spår ansluts bara i ändarna. */
+const midPlatform = (S, i, d) => { const T = stTiles(S).get(i)?.tiles; return !!T && T.length > 2 && i !== T[0] && i !== T[T.length - 1] && (T[1] - T[0] === 1 ? d % 2 === 0 : d % 2 === 1); };
 /** Får två grannrutor kopplas ihop? Nätens kanter får inte krocka och en tunnelmynning nås bara utifrån. */
 export function canLink(S, kind, i, d) {
   const n = neighbor(S, i, d), oth = S[other(kind)];
   if (n < 0 || oth[i] & (1 << d) || oth[n] & (1 << opp(d))) return false;
+  if (kind === 'rail' && (midPlatform(S, i, d) || midPlatform(S, n, d))) return false;
   return (!S.portal[i] || S.portal[i] - 1 === opp(d)) && (!S.portal[n] || S.portal[n] - 1 === d);
 }
 // --- Diagonaler ---
@@ -98,7 +107,7 @@ function applyFlip(S, kind, p) {
   if (k === 'road') { S.own[p.C] = 0; S.own[p.C2] = 1; } if (S.terrain[p.C2] === 2) S.terrain[p.C2] = GRASS;
   link(S, k, p.B, opp(p.e)); link(S, k, p.C2, p.q); S.netv[k]++;
 }
-const occupied = S => { const s = new Set(), st = new Set(S.stations.map(q => q.i)); for (const v of S.vehicles) { if (v.kind === 'rail') for (const i of ownedTiles(S, v, st)) s.add(i); for (const i of v.trail.slice(-2)) s.add(i); if (v.path?.length) s.add(v.path[0]); } return s; };
+const occupied = S => { const s = new Set(), st = stTiles(S); for (const v of S.vehicles) { if (v.kind === 'rail') for (const i of ownedTiles(S, v, st)) s.add(i); for (const i of v.trail.slice(-2)) s.add(i); if (v.path?.length) s.add(v.path[0]); } return s; };
 
 export const tileCost = (S, kind, i) => PRICE[kind] * PRICE.terrain[TERRAIN[S.terrain[i]]] * (shapeOf(S).slope[i] ? PRICE.slope : 1);
 const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
@@ -106,7 +115,7 @@ const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
 /** Billigaste sträckning mellan två rutor. Undviker hus och korsar det andra nätet bara rakt över. */
 export function planBuild(S, kind, a, b, avoid, flips = true) {
   const oth = S[other(kind)], net = S[kind];
-  const blocked = new Set(S.stations.filter(s => s.kind !== kind).map(s => s.i)), slope = shapeOf(S).slope;
+  const blocked = new Set(S.stations.filter(s => s.kind !== kind).flatMap(tilesOf)), slope = shapeOf(S).slope;
   if (S.portal.some((p, i) => p && oth[i])) for (let i = 0; i < oth.length; i++) if (S.portal[i] && oth[i]) blocked.add(i);
   if (avoid) for (const i of avoid) blocked.add(i);
   if (!usable(S, kind, a, blocked) || !usable(S, kind, b, blocked)) return fail('Platsen är upptagen.');
@@ -185,7 +194,9 @@ export function planSiding(S, a, b) {
   if (!S.rail[a] || !S.rail[b]) return fail('Dra längs ett spår som redan finns.');
   const mid = findPath({ ...S, sig: null }, 'rail', a, b);
   if (!mid) return fail('Rutorna sitter inte ihop med spår.');
-  const old = [a, ...mid];
+  const old = [a, ...mid], same = (i, j) => stationAt(S, i) && stationAt(S, i) === stationAt(S, j);
+  while (old.length > 2 && same(old[0], old[1])) old.shift(); while (old.length > 2 && same(old.at(-1), old.at(-2))) old.pop(); // börja vid perrongens ände
+  a = old[0]; b = old.at(-1);
   if (old.length < 5) return fail('Dra en längre sträcka, minst fem rutor.');
   if (old.some(i => i >= sizeOf(S) || S.portal[i])) return fail('Mötesspår kan inte byggas genom tunnlar.');
   const inner = old.slice(1, -1);
@@ -200,7 +211,7 @@ export function planSiding(S, a, b) {
   const oldRun = right ? old : [...old].reverse(), newRun = right ? [...p.tiles].reverse() : p.tiles;
   const runs = [oldRun, newRun].map(T => ({ T, spots: signalSpots(S, T, i => !S.road[i]) }));
   if (runs.some(r => !r.spots.length)) return fail('Det finns inte plats för signaler på sträckan.');
-  const wagons = Math.min(...runs.map(r => (stationAt(S, r.T[0]) ? 12 : Math.floor((runLen(r.T, 0, r.spots[0][1]) - 1.35) / 0.45) + 1)));
+  const wagons = Math.min(...runs.map(r => (stationAt(S, r.T[0]) ? 12 : Math.floor((runLen(r.T, 0, r.spots[0][1]) - 1.3) / 0.42) + 1)));
   if (wagons < 1) return fail('Dra en längre sträcka så att ett tåg får plats.');
   const n = runs.reduce((s, r) => s + r.spots.length, 0);
   return { ...p, cost: p.cost + n * PRICE.signal, signals: runs, inner, wagons: Math.min(12, wagons) };
@@ -229,7 +240,7 @@ export function planLevel(S, a, b) {
     const far = Math.max(x0 - u, u - x1 - 1, y0 - v, v - y1 - 1, 0), k = v * m + u, h = Math.max(goal - far, Math.min(goal + far, hgt[k]));
     if (h !== hgt[k]) { steps += Math.abs(h - hgt[k]); hgt[k] = h; moved.push(k); }
   }
-  const st = new Set(S.stations.map(s => s.i));
+  const st = stTiles(S);
   for (const k of moved) for (const [p, q] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
     const u = k % m + p, v = (k / m | 0) + q; if (u < 0 || v < 0 || u >= n || v >= n) continue;
     const i = v * n + u;
@@ -300,9 +311,13 @@ export function buildTunnel(S, kind, a) {
 }
 
 // --- Stationer ---
-export function catchment(S, kind, i, lvl = 1) {
-  const r = RADIUS[kind][lvl - 1], x = i % S.size, y = i / S.size | 0;
-  const near = (a, b) => Math.abs(a - x) <= r && Math.abs(b - y) <= r;
+/** Ger en funktion som svarar om en punkt ligger högst r rutor från någon av rutorna, som ligger på rad. */
+function within(S, tiles, r) {
+  const n = S.size, a = tiles[0], b = tiles[tiles.length - 1], x0 = Math.min(a % n, b % n) - r, x1 = Math.max(a % n, b % n) + r, y0 = (Math.min(a, b) / n | 0) - r, y1 = (Math.max(a, b) / n | 0) + r;
+  return (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+}
+export function catchment(S, kind, i, lvl = 1, tiles = [i]) {
+  const near = within(S, tiles, RADIUS[kind][lvl - 1]);
   const inds = S.industries.filter(o => { const e = sizeOfIndustry(o) - 1; return near(o.x, o.y) || near(o.x + e, o.y) || near(o.x, o.y + e) || near(o.x + e, o.y + e); });
   let pop = 0, houses = 0, shops = 0, shopTown = 0; const towns = [];
   for (const t of S.towns) { let n = 0; for (const h of t.houses) if (near(h.i % S.size, h.i / S.size | 0)) { n++; pop += HOUSE_POP[h.l]; if (h.s === 1) { shops++; shopTown ||= t.id; } } if (n) { houses += n; towns.push({ id: t.id, n }); } }
@@ -316,9 +331,8 @@ export function catchment(S, kind, i, lvl = 1) {
 }
 export function refreshStations(S) {
   const cover = new Map();
-  const r = radiusOf, sz = S.size;
-  const covers = (s, i) => Math.abs(s.i % sz - i % sz) <= r(s) && Math.abs((s.i / sz | 0) - (i / sz | 0)) <= r(s);
-  for (const s of S.stations) { s.cat = catchment(S, s.kind, s.i, s.lvl); s.share = 0; }
+  const sz = S.size, area = new Map(S.stations.map(s => [s, within(S, tilesOf(s), radiusOf(s))])), covers = (s, i) => area.get(s)(i % sz, i / sz | 0);
+  for (const s of S.stations) { s.cat = catchment(S, s.kind, s.i, s.lvl, tilesOf(s)); s.share = 0; }
   if (S.stations.length) for (const t of S.towns) for (const h of t.houses) {
     const c = S.stations.filter(s => covers(s, h.i));
     for (const s of c) s.share += HOUSE_POP[h.l] / c.length; // invånarna delas mellan överlappande hållplatser
@@ -352,32 +366,77 @@ function dropOff(S, v, s, h) {
   if (h.n < 1e-6) { h.n = 0; h.src = 0; h.paid = 0; }
   if (!S.flags.transfer) { S.flags.transfer = true; S.events.push({ type: 'toast', good: true, text: `Första omlastningen vid ${s.name}. Låt ett annat fordon hämta godset där.` }); }
 }
-export function canStation(S, kind, i) {
-  if (S.occ[i]) return fail('Platsen är upptagen.');
-  if (stationAt(S, i)) return fail('Här finns redan en hållplats.');
-  if (S.terrain[i] === WATER || S.terrain[i] === MOUNTAIN) return fail('Hållplatsen måste ligga på plan mark.');
-  if (shapeOf(S).slope[i]) return fail('Hållplatsen måste ligga på plan mark. Använd Plana mark först.');
-  if (S.portal[i]) return fail('Här ligger en tunnelmynning.');
-  if (S[other(kind)][i]) return fail(kind === 'road' ? 'Hållplatsen kan inte ligga på ett spår.' : 'Stationen kan inte ligga på en väg.');
-  const cost = PRICE.station[kind] + (S[kind][i] ? 0 : Math.round(tileCost(S, kind, i)));
-  return cost > S.money ? { ok: false, msg: 'Du har inte råd.', cost } : { ok: true, cost };
+/** Vad hindrar en hållplats på rutan? axis: 0 nord-syd, 1 öst-väst för en perrong på flera rutor. */
+function spotFault(S, kind, i, axis = -1) {
+  if (i < 0) return 'Perrongen går utanför kartan.';
+  if (S.occ[i]) return 'Platsen är upptagen.';
+  if (stationAt(S, i)) return 'Här finns redan en hållplats.';
+  if (S.terrain[i] === WATER || S.terrain[i] === MOUNTAIN) return 'Hållplatsen måste ligga på plan mark.';
+  if (shapeOf(S).slope[i]) return 'Hållplatsen måste ligga på plan mark. Använd Plana mark först.';
+  if (S.portal[i]) return 'Här ligger en tunnelmynning.';
+  if (S[other(kind)][i]) return kind === 'road' ? 'Hållplatsen kan inte ligga på ett spår.' : 'Stationen kan inte ligga på en väg.';
+  if (axis >= 0 && S.rail[i] & (axis ? 5 : 10)) return 'Perrongen måste ligga längs ett rakt spår utan växlar.';
+  return '';
 }
-export function placeStation(S, kind, i) {
-  const c = canStation(S, kind, i);
+/** Rutorna för en perrong runt i. Följer spåret som finns där, annars dir (0 nord-syd, 1 öst-väst). Glider längs spåret när mitten inte går. */
+function platformAt(S, i, len, dir) {
+  if (len < 2) return { tiles: [i], msg: spotFault(S, 'rail', i) };
+  const m = S.rail[i], axis = m & 5 && !(m & 10) ? 0 : m & 10 && !(m & 5) ? 1 : dir, n = S.size, line = k => { const x = i % n + (axis ? k : 0), y = (i / n | 0) + (axis ? 0 : k); return x < 0 || y < 0 || x >= n || y >= n ? -1 : y * n + x; };
+  const mid = (len - 1) >> 1, tries = Array.from({ length: len }, (_, k) => k).sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  let first; for (const back of tries) {
+    const tiles = Array.from({ length: len }, (_, k) => line(k - back)), msg = tiles.map(q => spotFault(S, 'rail', q, axis)).find(Boolean) || '';
+    if (!msg) return { tiles, msg }; first ??= { tiles: tiles.filter(q => q >= 0), msg };
+  }
+  return first;
+}
+/** opt: { len, dir } gäller järnvägsstationer. len är perrongens längd i rutor. */
+export function canStation(S, kind, i, { len = 1, dir = 1 } = {}) {
+  const p = kind === 'rail' ? platformAt(S, i, Math.max(1, Math.min(PLATFORM_MAX, len)), dir) : { tiles: [i], msg: spotFault(S, kind, i) };
+  if (p.msg) return { ...fail(p.msg), tiles: p.tiles };
+  const cost = PRICE.station[kind] + PRICE.platform * (p.tiles.length - 1) + p.tiles.reduce((a, q) => a + (S[kind][q] ? 0 : Math.round(tileCost(S, kind, q))), 0);
+  return cost > S.money ? { ok: false, msg: 'Du har inte råd.', cost, tiles: p.tiles } : { ok: true, cost, tiles: p.tiles };
+}
+/** Lägger spår under perrongen och kopplar ihop det med spår som fortsätter i ändarna. */
+function layPlatform(S, T) {
+  const n = S.size, d = T[1] - T[0] === 1 ? 1 : 2;
+  for (let k = 0; k + 1 < T.length; k++) link(S, 'rail', T[k], d);
+  for (const [i, e] of [[T[0], opp(d)], [T[T.length - 1], d]]) { const q = neighbor(S, i, e); if (q >= 0 && S.rail[q] && canLink(S, 'rail', i, e)) { link(S, 'rail', i, e); if (S.sig[q] && !plain(S, q)) S.sig[q] = 0; } }
+  for (const i of T) { S.sig[i] = 0; if (S.terrain[i] === 2) S.terrain[i] = GRASS; }
+}
+/** Var perrongen kan förlängas med en ruta, och vad det kostar. */
+export function planExtend(S, s) {
+  if (s.kind !== 'rail') return fail('Bara järnvägsstationer har perronger.');
+  const T = tilesOf(s), n = S.size, m = S.rail[s.i]; if (T.length >= PLATFORM_MAX) return fail('Perrongen har redan största längden.');
+  if (T.length === 1 && m & 5 && m & 10) return fail('Perrongen kan inte förlängas, för spåret svänger eller delar sig på stationen.');
+  let msg; for (const axis of T.length > 1 ? [T[1] - T[0] === 1 ? 1 : 0] : m & 5 ? [0] : m & 10 ? [1] : [1, 0]) for (const end of [1, 0]) {
+    const q = neighbor(S, end ? T[T.length - 1] : T[0], axis ? (end ? 1 : 3) : (end ? 2 : 0)), no = spotFault(S, 'rail', q, axis); if (no) { msg ??= no; continue; }
+    const cost = PRICE.platform + (S.rail[q] ? 0 : Math.round(tileCost(S, 'rail', q)));
+    return { ok: true, cost, tiles: end ? [...T, q] : [q, ...T] };
+  }
+  return fail(`Perrongen kan inte förlängas. ${msg}`);
+}
+function setTiles(S, s, tiles) { s.tiles = tiles; S.stations = [...S.stations]; layPlatform(S, tiles); if (S.netv) S.netv.rail++; } // ny lista, så att rutindexet räknas om
+export function extendStation(S, s) {
+  const p = planExtend(S, s); if (!p.ok) return p; if (p.cost > S.money) return fail('Du har inte råd.');
+  setTiles(S, s, p.tiles); book(S, 'bygge', -p.cost); refreshStations(S); return p;
+}
+export function placeStation(S, kind, i, opt) {
+  const c = canStation(S, kind, i, opt);
   if (!c.ok) return c;
-  if (!S[kind][i]) {
+  if (c.tiles.length > 1) layPlatform(S, c.tiles);
+  else if (!S[kind][i]) {
     if (kind === 'road') S.own[i] = 1;
     for (let d = 0; d < 4; d++) { const n = neighbor(S, i, d); if (n >= 0 && S[kind][n] && canLink(S, kind, i, d)) link(S, kind, i, d); }
   }
   if (S.terrain[i] === 2) S.terrain[i] = GRASS;
-  const cat = catchment(S, kind, i);
+  const cat = catchment(S, kind, i, 1, c.tiles);
   const near = cat.inds.map(id => byId(S.industries, id)), ind = near.find(o => o.type !== 'bensin') || (cat.towns.length ? null : near[0]), town = cat.towns.length ? byId(S.towns, cat.towns[0].id) : null;
   let base = ind ? ind.name : town ? town.name : (kind === 'road' ? 'Hållplats ' : 'Station ') + S.towns.reduce((a, t) => (Math.hypot(t.x - i % S.size, t.y - (i / S.size | 0)) < Math.hypot(a.x - i % S.size, a.y - (i / S.size | 0)) ? t : a), S.towns[0] || { name: '' }).name;
   const suffix = ind ? ['', ' norra', ' södra', ' östra', ' västra'] : ['', ' torg', ' kyrka', ' norra', ' södra', ' östra', ' västra', ' skola', ' park'];
   if (!ind && town && kind === 'rail') base += ' C';
   let name = suffix.map(x => base + x).find(n => !S.stations.some(s => s.name === n));
   for (let k = 2; !name; k++) if (!S.stations.some(s => s.name === `${base} ${k}`)) name = `${base} ${k}`;
-  const s = { id: S.nextId++, kind, i, name, wait: { pass: 0, post: 0 }, lots: [], lvl: 1 };
+  const s = { id: S.nextId++, kind, i, name, wait: { pass: 0, post: 0 }, lots: [], lvl: 1, tiles: c.tiles };
   S.stations.push(s); book(S, 'bygge', -c.cost);
   S.netv[kind]++; S.flags.station = (S.flags.station || 0) + 1;
   refreshStations(S);
@@ -389,6 +448,16 @@ export function upgradeStation(S, s) {
   const cost = upgradeCost(s); if (!cost) return fail('Den har redan högsta nivån.');
   if (cost > S.money) return fail('Du har inte råd.');
   s.lvl = (s.lvl || 1) + 1; book(S, 'bygge', -cost); refreshStations(S); return { ok: true, cost };
+}
+/** Vad det kostar att lösa in och riva ett hus. Större hus kostar mer. */
+export const houseCost = h => PRICE.house.base + PRICE.house.pop * HOUSE_POP[h.l];
+/** River ett av ortens hus. De som bodde där flyttar. */
+export function razeHouse(S, i) {
+  const t = townOfHouse(S, i), h = t?.houses.find(q => q.i === i); if (!h) return fail('Här står inget hus.');
+  if (t.houses.length <= 3) return fail('Orten måste ha minst tre hus kvar.');
+  const cost = houseCost(h), pop = t.pop; if (cost > S.money) return fail('Du har inte råd.');
+  t.houses = t.houses.filter(q => q !== h); S.occ[i] = 0; (t.razed ??= {})[i] = S.day; countPop(S, t);
+  book(S, 'bygge', -cost); refreshStations(S); return { ok: true, cost, town: t, lost: pop - t.pop };
 }
 export function demolish(S, i) {
   if (S.occ[i]) return fail(S.occ[i] === 1 ? 'Husen tillhör byn.' : S.occ[i] === 3 ? 'Lagret tillhör industrin.' : industryAt(S, i)?.own ? 'Klicka på fabriken med Titta och välj Sälj.' : 'Industrier kan inte rivas.');
@@ -402,7 +471,7 @@ export function demolish(S, i) {
     }
   }
   const clear = kind => { for (let d = 0; d < 4; d++) if (S[kind][i] & (1 << d)) S[kind][neighbor(S, i, d)] &= ~(1 << opp(d)); S[kind][i] = 0; S.netv[kind]++; };
-  const all = [i];
+  const all = st ? [...tilesOf(st)] : [i];
   if (S.portal[i]) { // riv hela tunneln
     const d = S.portal[i] - 1, back = opp(d) + 1; let t = neighbor(S, i, d);
     while (S.tun[t] && S.portal[t] !== back) { S.tun[t] = 0; t = neighbor(S, t, d); }
@@ -410,7 +479,7 @@ export function demolish(S, i) {
   }
   const isRail = S.rail[i] > 0, isRoad = own;
   for (const j of all) { i = j; if (isRail && S.rail[j]) { clear('rail'); S.sig[j] = 0; } if (isRoad && S.own[j] === 1) { clear('road'); S.own[j] = 0; } }
-  book(S, 'bygge', -PRICE.demolish); refreshStations(S);
+  book(S, 'bygge', -PRICE.demolish * (st ? all.length : 1)); refreshStations(S);
   return { ok: true };
 }
 
@@ -434,6 +503,11 @@ export function vehiclePrice(modelId, wagons) {
   const m = modelOf(modelId);
   return m.price + (m.kind === 'rail' ? wagons.length * WAGON.price : 0);
 }
+/** Säger till om tåget är längre än en perrong på rutten. */
+export function shortPlatform(S, orders, wagons) {
+  const s = orders.map(id => byId(S.stations, id)).filter(Boolean).sort((a, b) => wagonsAt(a) - wagonsAt(b))[0];
+  return s && wagons > wagonsAt(s) ? `Perrongen vid ${s.name} rymmer bara ${wagonsAt(s)} vagnar. Förläng den eller välj färre vagnar.` : '';
+}
 /** wagons: lista med godsslag. För vägfordon exakt ett. */
 export function checkRoute(S, kind, orders, cargos, drop = []) {
   const w = [], st = orders.map(id => byId(S.stations, id));
@@ -451,6 +525,7 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   if (yearOf(S) < m.year) return fail('Modellen finns inte ännu.');
   if (orders.length < 2) return fail('Välj minst två hållplatser.');
   if (!cargos.length || cargos.length > (m.wagons || 1)) return fail('Välj minst en vagn.');
+  const short = shortPlatform(S, orders, cargos.length); if (m.kind === 'rail' && short) return fail(short);
   const price = vehiclePrice(modelId, cargos);
   if (price > S.money) return fail('Du har inte råd.');
   const holds = [];
@@ -462,7 +537,7 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   const v = {
     id: S.nextId++, model: modelId, kind: m.kind, name: `${m.name} ${S.vehicles.filter(x => x.model === modelId).length + 1}`,
     cargos: [...cargos], holds, orders: [...orders], drop: [...drop], jam: 0, held: '', cur: 0, full: !!full, state: 'load', arr: S.day, dwell: 0,
-    trail: [s.i], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
+    trail: [...tilesOf(s)], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
   };
   S.vehicles.push(v); refreshDrops(S); book(S, 'fordon', -price); S.flags.vehicle = true;
   return { ok: true, vehicle: v };
@@ -481,17 +556,39 @@ export function setOrders(S, v, orders, drop = []) {
 }
 
 // --- Tågtrafik: varje tåg äger spåret det står på och det som är reserverat framåt ---
-export const trainLength = v => 0.75 + 0.45 * (v.cargos.length - 1);
+export const trainLength = v => 0.7 + 0.42 * (v.cargos.length - 1);
+/** Står hela tåget vid perrongen? st är kartan från ruta till station. */
+function alongside(v, st) {
+  const T = v.trail, s = st.get(T[T.length - 1]); if (!s) return false; let k = 0; while (k < T.length && st.get(T[T.length - 1 - k]) === s) k++;
+  return k * TILE_WAGONS >= v.cargos.length;
+}
+/** Hur mycket av tåget som måste rulla in på ett sidospår: inget när det får plats vid en ledig perrong. */
+function tuck(S, v, s) {
+  const st = stTiles(S); if (!alongside(v, st)) return trainLength(v);
+  return S.vehicles.some(o => o !== v && o.kind === 'rail' && st.get(o.trail[o.trail.length - 1]) === s && o.pull === 0 && o.state === 'load' && (o.arr < v.arr || (o.arr === v.arr && o.id < v.id))) ? trainLength(v) : 0;
+}
+/** Vägen till stationen s. Tåg kör fram till perrongens bortre ände. */
+function pathTo(S, v, here, s, from) {
+  const T = tilesOf(s); if (v.kind !== 'rail' || T.length < 2) return findPath(S, v.kind, here, s.i, from);
+  const [a, b] = [T[0], T[T.length - 1]].map(i => findPath(S, 'rail', here, i, from)); if (!a || !b) return a || b;
+  return b.includes(T[0]) ? b : a.includes(T[T.length - 1]) ? a : a.length <= b.length ? a : b;
+}
+/** Tåget ska tillbaka åt det håll det kom: loket byter ände, så att vagnarna står kvar vid perrongen. */
+function changeEnds(S, v) {
+  const T = v.trail, s = stationAt(S, T[T.length - 1]); if (!s || tilesOf(s).length < 2 || (T.length > 1 && T[T.length - 2] !== v.path[0])) return;
+  let k = 0; while (k < v.path.length && stationAt(S, v.path[k]) === s) k++;
+  if (!k || k === v.path.length) return; v.trail = [T[T.length - 1], ...v.path.slice(0, k)]; v.path = v.path.slice(k); v.pull = 0;
+}
 /** Rutor tåget äger. Stationer har gott om sidospår och ägs aldrig av någon. */
-export function ownedTiles(S, v, st = new Set(S.stations.map(s => s.i))) {
+export function ownedTiles(S, v, st = stTiles(S)) {
   const last = v.trail.length - 1, rem = trainLength(v) - v.pull, out = [];
-  if (v.pull < trainLength(v) || !st.has(v.trail[last])) for (let k = Math.max(0, Math.round(behind(S, v, Math.max(0, rem)))); k <= last; k++) if (!st.has(v.trail[k])) out.push(v.trail[k]);
+  if (!alongside(v, st) && (v.pull < trainLength(v) || !st.has(v.trail[last]))) for (let k = Math.max(0, Math.round(behind(S, v, Math.max(0, rem)))); k <= last; k++) if (!st.has(v.trail[k])) out.push(v.trail[k]);
   if (v.path) for (let k = 0; k < v.clr; k++) if (!st.has(v.path[k])) out.push(v.path[k]);
   return out;
 }
 /** Reserverar spåret till nästa signal eller station, allt eller inget. */
 function reserve(S, v) {
-  const st = new Set(S.stations.map(s => s.i)), want = new Set(); let n = 0;
+  const st = stTiles(S), want = new Set(); let n = 0;
   for (const i of v.path) { n++; if (st.has(i)) break; want.add(i); if (S.sig[i]) break; }
   for (const o of S.vehicles) if (o !== v && o.kind === 'rail') for (const i of ownedTiles(S, o, st)) if (want.has(i)) return false;
   v.clr = n; return true;
@@ -558,7 +655,15 @@ export function upgradeSave(S) {
   for (const s of S.stations) { s.lots ??= []; s.lvl ??= s.kind === 'road' ? 2 : 1; } // hållplatser från tiden före nivåerna nådde fyra rutor och behåller det
   for (const o of S.industries) o.hist ??= [];
   if ((S.ver || 1) < 2) for (const t of S.towns) { countPop(S, t); ensurePumps(S, t); } // affärer och bensinstationer
-  S.ver = 2;
+  if ((S.ver || 1) < 3) { // lugnare produktion, och perronger som räcker till tågen som redan går
+    for (const o of S.industries) if (INDUSTRY[o.type].out) { o.prod = Math.round(o.prod * 0.55); o.hist = o.hist.map(p => Math.round(p * 0.55)); }
+    for (const s of S.stations) {
+      s.tiles ??= [s.i]; if (s.kind !== 'rail' || !S.rail[s.i]) continue;
+      const need = Math.max(2, ...S.vehicles.filter(v => v.kind === 'rail' && v.orders.includes(s.id)).map(v => v.cargos.length));
+      while (wagonsAt(s) < need) { const p = planExtend(S, s); if (!p.ok) break; setTiles(S, s, p.tiles); }
+    }
+  }
+  S.ver = 3;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
   S.cars ??= [];
   if (!S.lights) { S.lights = []; refreshLights(S); }
@@ -582,7 +687,7 @@ function scan(S) {
   };
   for (const v of S.vehicles) if (v.kind === 'road') add(v);
   for (const c of S.cars) add(c);
-  const st = new Set(S.stations.map(s => s.i));
+  const st = stTiles(S);
   for (const v of S.vehicles) if (v.kind === 'rail') { // bommarna fälls när tåget är fyra rutor bort
     const own = ownedTiles(S, v, st), far = new Set(v.path ? v.path.slice(4, v.clr) : []);
     for (const i of own) if (S.road[i] && !far.has(i)) T.gates.add(i);
@@ -663,9 +768,9 @@ function stepVehicle(S, v, dt) {
   if (v.state === 'load') {
     if (v.dwell === 0) unload(S, v, s);
     v.dwell += dt;
-    if (rail) v.pull = Math.min(99, v.pull + dt * 6); // vagnarna rullar in på stationen
-    if (load(S, v, s, dt) && v.pull >= len) {
-      if (rail) { v.trail = [s.i]; v.pull = 0; v.clr = 0; }
+    const hide = rail ? tuck(S, v, s) : 0; if (v.pull < hide) v.pull = Math.min(99, v.pull + dt * 6); // vagnar som inte får plats rullar in på ett sidospår
+    if (load(S, v, s, dt) && v.pull >= hide) {
+      if (rail) { if (v.pull) v.trail = v.trail.slice(-1); v.pull = 0; v.clr = 0; }
       for (const h of v.holds) if (h.src === s.id) { h.n = Math.floor(h.n + 1e-6); if (!h.lot) h.day = S.day; if (!h.n) { h.src = 0; h.paid = 0; } }
       v.state = 'move'; v.dwell = 0; v.cur = (v.cur + 1) % v.orders.length; v.path = null; v.sp = 0; v.netv = -1;
     }
@@ -680,14 +785,15 @@ function stepVehicle(S, v, dt) {
       if (rail && v.clr && v.netv !== S.netv.rail && v.netv !== -1 && !intact(S, v)) v.clr = 0;
       if (v.netv !== S.netv[v.kind] && !(rail && v.clr)) {
         const from = rail && v.trail.length > 1 && !stationAt(S, here) ? v.trail[v.trail.length - 2] : -1; // vänd inte ute på linjen i onödan
-        v.path = findPath(S, v.kind, here, s.i, from) || (from >= 0 ? findPath(S, v.kind, here, s.i) : null); v.netv = S.netv[v.kind]; const l = !v.path; if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
+        v.path = pathTo(S, v, here, s, from) || (from >= 0 ? pathTo(S, v, here, s) : null); v.netv = S.netv[v.kind]; const l = !v.path; if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
       if (v.lost) return;
+      if (rail && v.path.length && !v.clr) changeEnds(S, v);
       if (rail && v.path.length && !v.clr) {
         const inSt = v.trail.length > 1 && stationAt(S, here);
         if (v.pull > 0 && v.pull < len) { v.pull += dt * 6; return; }
         if (!reserve(S, v)) {
           if (!v.since) v.since = S.day;
-          if (inSt && !v.pull) v.pull = dt * 6; // väntar på en station: dra in vagnarna från linjen
+          if (inSt && !v.pull && !alongside(v, stTiles(S))) v.pull = dt * 6; // väntar på en station: dra in vagnarna från linjen
           v.sp = 0;
           if (!v.warned && S.day - v.since > 120) { v.warned = true; S.events.push({ type: 'toast', text: `${v.name} har väntat länge på ledigt spår. Bygg ett mötesspår eller se över signalerna.` }); }
           return;
@@ -735,18 +841,33 @@ function townBridge(S, t, r, d, open) {
   let at = r; for (const q of [...span, i]) { link(S, 'road', at, d); S.own[q] = 2; t.roads.push(q); at = q; }
   if (S.terrain[i] !== 4) S.terrain[i] = GRASS; S.netv.road++; return true;
 }
+/** Gator orten kan bygga längs: de egna, och spelarens vägar några rutor ut från dem. */
+function frontage(S, t) {
+  const seen = new Set(t.roads), out = [...t.roads]; let q = t.roads;
+  for (let k = 0; k < 7 && q.length; k++) { const next = []; for (const r of q) for (let d = 0; d < 4; d++) if (S.road[r] & 1 << d) { const n = neighbor(S, r, d); if (n >= 0 && n < sizeOf(S) && S.own[n] === 1 && !seen.has(n) && !S.portal[n]) { seen.add(n); next.push(n); out.push(n); } } q = next; }
+  return out;
+}
+/** Hur gärna orten växer vid en ruta: nära hållplatser, industrier och spelarens vägar. null när inget finns i närheten. */
+function pullOf(S, t) {
+  const n = S.size, reach = 14, L = [...S.stations.map(s => [s.i % n, s.i / n | 0, 1]), ...S.industries.filter(o => o.type !== 'bensin').map(o => [o.x + 0.5, o.y + 0.5, 0.8])].filter(([x, y]) => Math.hypot(x - t.x, y - t.y) < reach + 8);
+  return L.length || t.roads.some(r => S.own[r] === 1) ? i => L.reduce((a, [x, y, w]) => a + w * Math.max(0, 1 - Math.hypot(x - i % n, y - (i / n | 0)) / reach), S.own[i] === 1 ? 0.4 : 0) : null;
+}
 /** Ett växtsteg: ny gata, nytt hus eller större hus. Orten växer främst på ytan. */
 export function growTown(S, t) {
   const clear = i => i >= 0 && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !stationAt(S, i);
   const open = i => clear(i) && !S.occ[i];
   const straightEnd = (r, d) => S.road[r] === 1 << opp(d); // återvändsgata som pekar åt d
+  const caps = i => [0, 1, 2, 3].some(d => { const q = neighbor(S, i, d); return q >= 0 && S.road[q] === 1 << d; }); // skulle ett hus här täppa till en återvändsgata?
+  const onward = i => [0, 1, 2, 3].some(d => { const q = neighbor(S, i, d), f = neighbor(S, i, opp(d)); return q >= 0 && S.road[q] === 1 << d && f >= 0 && open(f); });
+  const streets = frontage(S, t), pull = pullOf(S, t), fresh = i => t.razed?.[i] === undefined || S.day - t.razed[i] > 365;
+  const pick = () => { const a = streets[randInt(S, streets.length)]; if (!pull || rand(S) < 0.2) return a; let best = a; for (let q = 0; q < 3; q++) { const b = streets[randInt(S, streets.length)]; if (pull(b) > pull(best)) best = b; } return best; };
   const up = rand(S) < 0.3; // annars byggs det större bara när det inte finns plats utåt
   for (let k = 0; k < 90; k++) {
     const taller = up ? k < 30 : k >= 80;
-    const r = t.roads[randInt(S, t.roads.length)], d = randInt(S, 4), n = neighbor(S, r, d), roll = rand(S);
+    const r = pick(), d = randInt(S, 4), n = neighbor(S, r, d), roll = rand(S);
     if (!taller && roll < 0.45) {
       if (n >= 0 && S.terrain[n] === WATER && k > 10 && townBridge(S, t, r, d, open)) return true;
-      if (t.roads.length > 5 + t.houses.length * (k > 40 ? 1.4 : 0.75) || /* fler gator när tomterna tagit slut */ S.rail[r] || !clear(n)) continue;
+      if (t.roads.length > 5 + t.houses.length * (k > 40 ? 1.4 : 0.75) || /* fler gator när tomterna tagit slut */ S.rail[r] || S.portal[r] || !clear(n) || !fresh(n)) continue;
       const old = t.houses.findIndex(h => h.i === n); // en småstuga får ge plats för en gata
       if (S.occ[n] && (old < 0 || t.houses[old].l > 2 || t.houses[old].s || k < 20)) continue;
       const l = neighbor(S, n, (d + 1) % 4), m = neighbor(S, n, (d + 3) % 4), side = [l, m];
@@ -759,7 +880,7 @@ export function growTown(S, t) {
       return true;
     }
     if (!taller) {
-      if (!open(n) || (straightEnd(r, d) && k % 40 < 30)) continue;
+      if (!open(n) || !fresh(n) || S.portal[r] || (caps(n) && (k < 70 || onward(n)))) continue; // gator ska kunna fortsätta
       S.occ[n] = 1; S.terrain[n] = GRASS;
       t.houses.push({ i: n, l: rand(S) < 0.25 ? 2 : 1, v: randInt(S, 4) }); countPop(S, t);
       return true;
@@ -827,11 +948,13 @@ export function sellIndustry(S, o) {
   for (let i = 0; i < S.occ.length; i++) if (S.occ[i] >= 2 && industryAt(S, i) === o) S.occ[i] = 0;
   S.industries = S.industries.filter(q => q !== o); book(S, 'bygge', industryValue(o)); refreshStations(S); return { ok: true };
 }
+const GROW = [['pass', 0.012], ['post', 0.007], ['mat', 0.013], ['varor', 0.015], ['bransle', 0.01]]; // byggsteg per dag
+export const sizeFactor = t => 1 + Math.sqrt(t.pop) / 40;
 export function growthRate(S, t) {
   let r = 0;
-  for (const [c, w] of [['pass', 0.07], ['post', 0.04], ['mat', 0.08], ['varor', 0.09], ['bransle', 0.06]]) if (t.recv[c] !== undefined && S.day - t.recv[c] < 60) r += w;
-  r = r ? r + 0.03 : 0.004; // utan transporter står orten nästan still
-  return r * (1 + Math.sqrt(t.pop) / 25);
+  for (const [c, w] of GROW) if (t.recv[c] !== undefined && S.day - t.recv[c] < 60) r += w;
+  r = r ? r + 0.005 : 0.001; // utan transporter står orten nästan still
+  return r * sizeFactor(t);
 }
 export const townKind = t => (t.pop < 250 ? 'By' : t.pop < 1000 ? 'Samhälle' : t.pop < 3000 ? 'Stad' : 'Storstad');
 
@@ -852,7 +975,7 @@ function daily(S) {
     }
   }
   for (const s of S.stations) for (const l of s.lots) l.day++; // väntan i omlastningslagret räknas inte som transporttid
-  for (const s of S.stations) if (s.share) for (const [c, f] of [['pass', 0.035], ['post', 0.01]]) s.wait[c] = Math.min(40 + s.share * f * 25, s.wait[c] + s.share * f * SEASON[seasonOf(S)].trips[c]);
+  for (const s of S.stations) if (s.share) for (const [c, f] of [['pass', TRIPS.pass], ['post', TRIPS.post]]) s.wait[c] = Math.min(20 + s.share * f * TRIPS.days, s.wait[c] + s.share * f * SEASON[seasonOf(S)].trips[c]);
   for (const t of S.towns) { t.g += growthRate(S, t); while (t.g >= 1) { t.g--; growTown(S, t); } }
   let run = 0;
   for (const v of S.vehicles) { const r = (modelOf(v.model).run + (v.kind === 'rail' ? v.cargos.length * WAGON.run : 0)) / 365; v.year -= r; run += r; }
@@ -865,14 +988,14 @@ function monthly(S, newYear) {
   for (let i = 0; i < S.road.length; i++) { if (S.road[i] && S.own[i] === 1) road++; if (S.rail[i]) rail++; }
   const U = PRICE.upkeep;
   let tun = 0; for (const t of S.tun) if (t) tun++;
-  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail) * (s.lvl || 1), 0)) / 12;
+  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail) * (s.lvl || 1) + U.platform * (tilesOf(s).length - 1), 0)) / 12;
   if (up) book(S, 'underhall', -up);
   const own = S.industries.reduce((a, o) => a + (o.own ? PRICE.industry[o.type] : 0), 0) * PRICE.industryRun / 12; if (own) book(S, 'drift', -own);
   if (S.loan) book(S, 'ranta', -S.loan * PRICE.interest / 12);
   for (const o of S.industries) {
     const D = INDUSTRY[o.type];
     o.last = { made: Math.round(o.made), moved: Math.round(o.moved) };
-    if (D.out && o.moved > o.made * 0.6 && o.prod < D.prod * 3 && rand(S) < 0.12) {
+    if (D.out && o.moved > o.made * 0.6 && o.prod < D.prod * PROD_GROW && rand(S) < 0.12) {
       o.prod = Math.round(o.prod * 1.15);
       S.events.push({ type: 'toast', good: true, text: `${o.name} ökar produktionen till ${o.prod} ton per månad.` });
     }
