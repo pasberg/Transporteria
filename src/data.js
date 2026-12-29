@@ -29,7 +29,9 @@ export const INDUSTRY = {
   livsmedel:    { name: 'Livsmedelsfabrik', recipe: { in: { sad: 1 }, out: { mat: 1 } }, cap: 16, n: 2 },
   raffinaderi:  { name: 'Raffinaderi',      recipe: { in: { olja: 1 }, out: { bransle: 1 } }, cap: 16, n: 1 },
   fabrik:       { name: 'Fabrik',           recipe: { in: { stal: 1, virke: 1 }, out: { varor: 2 } }, cap: 10, n: 2 },
+  bensin:       { name: 'Bensinstation',    recipe: { in: { bransle: 1 }, out: {} }, cap: 3, size: 1 }, // en ruta stor, vid en väg. Orterna får dem när de växer
 };
+export const sizeOfIndustry = o => INDUSTRY[o.type].size || 2;
 
 // En förädlad vara kostar vad råvarorna i den kostar gånger REFINE. Dyrare gods ger högre frakttaxa.
 export const REFINE = 1.6, RATE = { base: 2, value: 0.06 };
@@ -39,7 +41,8 @@ for (const type of ['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik']
 }
 for (const c of Object.values(CARGO)) if (c.cost) c.rate = Math.round((RATE.base + c.cost * RATE.value) * 10) / 10; else c.cost = 0;
 
-export const TOWN_ACCEPTS = ['pass', 'post', 'mat', 'varor', 'bransle'];
+export const TOWN_ACCEPTS = ['pass', 'post'];
+export const SHOP_ACCEPTS = ['mat', 'varor']; // bara där det finns affärer
 const FREIGHT = Object.keys(CARGO).filter(c => c !== 'pass' && c !== 'post');
 
 // run = driftskostnad per år
@@ -64,6 +67,8 @@ export const PRICE = {
   tunnel: { road: 9000, rail: 20000 }, // per ruta, mot 1 000 och 2 600 på plan mark
   station: { road: 6000, rail: 22000 },
   upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, tunnel: 400 }, // per år
+  // Egna fabriker: byggpris, årlig drift som andel av priset och vad man får tillbaka vid försäljning
+  industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
   loanStep: 100000, loanMax: 1000000, interest: 0.05,
 };
 export const STOCK_MAX = 500;                     // färdigt gods per industri
@@ -73,5 +78,13 @@ export const RADIUS = { road: 4, rail: 5 };
 export const WATER = 0, GRASS = 1, FOREST = 2, MOUNTAIN = 3, SAND = 4, FIELD = 5, BOG = 6, ROCK = 7;
 export const TERRAIN = ['water', 'grass', 'forest', 'mountain', 'sand', 'field', 'bog', 'rock'];
 export const TERRAIN_NAME = ['Vatten', 'Gräsmark', 'Skog', 'Berg', 'Strand', 'Åkermark', 'Myr', 'Hällmark'];
-export const HOUSE_POP = [0, 6, 14, 30, 64, 120];
+export const HOUSE_POP = [0, 6, 14, 30, 64, 120, 210, 340]; // resenärer och post räknas på samma tal
+export const PUMP_POP = [120, 900, 3000];          // invånare som ger en första, andra och tredje bensinstation
+// Årstider: 0 vinter (dec-feb), 1 vår, 2 sommar, 3 höst. Talen är faktorer med årssnittet 1, utom farten.
+export const SEASON = [
+  { name: 'vinter', prod: { sad: 0.2, timmer: 1.3 }, trips: { pass: 0.85, post: 1.3 }, road: 0.88 },
+  { name: 'vår',    prod: { sad: 0.6, timmer: 0.9 }, trips: { pass: 1, post: 0.9 },    road: 1 },
+  { name: 'sommar', prod: { sad: 1.4, timmer: 0.8 }, trips: { pass: 1.2, post: 0.8 },  road: 1 },
+  { name: 'höst',   prod: { sad: 1.8, timmer: 1 },   trips: { pass: 0.95, post: 1 },   road: 1 },
+];
 export const START_DATE = Date.UTC(1950, 0, 1);

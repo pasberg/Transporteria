@@ -1,27 +1,43 @@
-import { CARGO, INDUSTRY, STOCK_MAX, TRANSFER_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
-import { TW, TH, LV, iso, put, useSheet, makeSprites, orientedBox, poly, SMOKE } from './sprites.js';
+import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, TRANSFER_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
+import { TW, TH, LV, iso, put, useSheet, makeSprites, orientedBox, poly, SMOKE, turned, curve, SPILL } from './sprites.js';
 import { neighbor, shapeOf, heightAt } from './world.js';
-import { modelOf, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES } from './sim.js';
+import { modelOf, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES, seasonOf, seasonAge, BEND, diagBits } from './sim.js';
 
 const TOP = 110; // plats för berg ovanför kartans överkant
 const outOf = o => INDUSTRY[o.type].out || Object.keys(INDUSTRY[o.type].recipe.out)[0];
+const rotl = (m, r) => ((m << r) | (m >> (4 - r))) & 15; // kanter och hörn i en vriden vy
+const OFF = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]], ORDER = [5, 7, 6, 1, 2], BITS = new Uint8Array(32);
+const CHUNK = 768, BUILT = 0x1ffe0; // kartbitens sida i bildpunkter. BUILT: väg, spår, hus eller hållplats i rutans nyckel
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 const kr = n => Math.round(n).toLocaleString('sv-SE');
 export class Renderer {
   constructor(canvas, mini) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.mini = mini; this.P = makeSprites();
-    this.cam = { x: 0, y: 0, z: 1 }; this.floats = []; this.time = 0; this.miniAt = -1e9;
+    this.cam = { x: 0, y: 0, z: 1 }; this.floats = []; this.time = 0; this.miniAt = -1e9; this.rot = 0; this.grid = false;
     this.resize();
   }
   resize() { const r = this.cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); this.dpr = d; this.w = r.width; this.h = r.height; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d); }
-  center(S, i) { i %= S.size * S.size; const u = i % S.size + 0.5, v = (i / S.size | 0) + 0.5, [x, y] = iso(u, v, heightAt(S, u, v) * LV); this.cam.x = x; this.cam.y = y; }
-  toWorld(px, py) { const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y; return [(x / TW + y / TH) / 2, (y / TH - x / TW) / 2]; }
-  ground(p) { return heightAt(this.S, p.u, p.v) * LV; }
+  // --- Vridning. Världen ändras aldrig, bara hur den ritas. rot är antalet kvarts varv medurs. ---
+  view(u, v) { const n = this.S.size; return [[u, v], [n - v, u], [n - u, n - v], [v, n - u]][this.rot]; }
+  unview(a, b) { const n = this.S.size; return [[a, b], [b, n - a], [n - a, n - b], [n - b, a]][this.rot]; }
+  proj(u, v, z = 0) { const n = this.S.size, r = this.rot; return r === 0 ? iso(u, v, z) : r === 1 ? iso(n - v, u, z) : r === 2 ? iso(n - u, n - v, z) : iso(v, n - u, z); }
+  rotate(S, k) {
+    const p = this.pick(S, this.w / 2, this.h / 2).map(q => Math.max(0, Math.min(S.size, q)));
+    this.rot = (this.rot + k + 4) % 4; [this.cam.x, this.cam.y] = this.proj(...p, heightAt(S, ...p) * LV); this.miniAt = -1e9;
+  }
+  center(S, i) { this.S = S; i %= S.size * S.size; const u = i % S.size + 0.5, v = (i / S.size | 0) + 0.5; [this.cam.x, this.cam.y] = this.proj(u, v, heightAt(S, u, v) * LV); }
   follow(q) { [this.cam.x, this.cam.y] = iso(q.u, q.v, q.z); }
-  toScreen(u, v, z = 0) { const [x, y] = iso(u, v, z + (this.S ? heightAt(this.S, u, v) * LV : 0)), c = this.cam; return [(x - c.x) * c.z + this.w / 2, (y - c.y) * c.z + this.h / 2]; }
-  pickTile(S, px, py) { // höjden under pekaren söks med intervallhalvering, marken skymmer aldrig sig själv
-    const [u0, v0] = this.toWorld(px, py), at = z => { const k = z * LV / TH / 2; return [u0 + k, v0 + k]; };
+  screen([x, y]) { const c = this.cam; return [(x - c.x) * c.z + this.w / 2, (y - c.y) * c.z + this.h / 2]; }
+  /** Ett fordons läge på skärmen, z bildpunkter ovanför marken. */
+  poseScreen(p, z) { return this.screen(iso(p.u, p.v, p.z + z)); }
+  toScreen(u, v, z = 0) { return this.screen(this.proj(u, v, z + (this.S ? heightAt(this.S, u, v) * LV : 0))); }
+  pick(S, px, py) { // höjden under pekaren söks med intervallhalvering, marken skymmer aldrig sig själv
+    const c = this.cam, x = (px - this.w / 2) / c.z + c.x, y = (py - this.h / 2) / c.z + c.y, a0 = (x / TW + y / TH) / 2, b0 = (y / TH - x / TW) / 2;
+    const at = z => { const k = z * LV / TH / 2; return this.unview(a0 + k, b0 + k); };
     let lo = 0, hi = 9; for (let k = 0; k < 12; k++) { const m = (lo + hi) / 2; heightAt(S, ...at(m)) > m ? lo = m : hi = m; }
-    const [u, v] = at(lo), x = Math.floor(u), y = Math.floor(v); return x < 0 || y < 0 || x >= S.size || y >= S.size ? -1 : y * S.size + x; }
+    return at(lo);
+  }
+  pickTile(S, px, py) { const [u, v] = this.pick(S, px, py), x = Math.floor(u), y = Math.floor(v); return x < 0 || y < 0 || x >= S.size || y >= S.size ? -1 : y * S.size + x; }
   zoom(f, px = this.w / 2, py = this.h / 2) {
     const c = this.cam, z = Math.max(0.3, Math.min(2.6, c.z * f)), wx = (px - this.w / 2) / c.z + c.x, wy = (py - this.h / 2) / c.z + c.y;
     c.z = z; c.x = wx - (px - this.w / 2) / z; c.y = wy - (py - this.h / 2) / z;
@@ -38,9 +54,8 @@ export class Renderer {
     const c = at(k), a = at(k - 1), b = at(k + 1); let u, w, du, dv;
     const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {
-      const A = mid(a, c), B = mid(c, b), t = f + 0.5;
-      u = (1 - t) ** 2 * A[0] + 2 * t * (1 - t) * c[0] + t * t * B[0]; w = (1 - t) ** 2 * A[1] + 2 * t * (1 - t) * c[1] + t * t * B[1];
-      du = (1 - t) * (c[0] - A[0]) + t * (B[0] - c[0]); dv = (1 - t) * (c[1] - A[1]) + t * (B[1] - c[1]);
+      const e = BEND[S[v.kind][L[k]]], da = DX.findIndex((_, d) => c[0] + DX[d] === a[0] && c[1] + DY[d] === a[1]); let bits = e ? diagBits(S, v.kind, L[k]) : 0; if (e && da !== e[0]) bits = (bits & 1) << 1 | bits >> 1;
+      const [q, dq] = curve(mid(a, c), mid(c, b), c, bits, f + 0.5); u = q(0); w = q(1); du = dq(0); dv = dq(1);
     } else {
       const q = f < 0 || !b ? a : b, sg = q === a ? -1 : 1;
       if (!q) { const d = [0, 1, 2, 3].find(x => S[v.kind][L[k]] & (1 << x)) ?? 1; du = [0, 1, 0, -1][d]; dv = [-1, 0, 1, 0][d]; u = c[0]; w = c[1]; }
@@ -50,11 +65,14 @@ export class Renderer {
     let z = null; const p = S.portal[L[k]] - 1;
     if (p >= 0) { if ((u - c[0]) * [0, 1, 0, -1][p] + (w - c[1]) * [-1, 0, 1, 0][p] > 0.02) return null; z = edgeHeight(S, L[k], (p + 2) % 4) * LV; }
     if (v.kind === 'road') { u -= dv * side; w += du * side; } // högertrafik
-    return { u, v: w, a: Math.atan2(dv, du), z: z ?? heightAt(S, u, w) * LV };
+    z ??= heightAt(S, u, w) * LV; const [vu, vv] = this.view(u, w); return { u: vu, v: vv, a: Math.atan2(dv, du) + this.rot * Math.PI / 2, z }; // i vyns koordinater
   }
   drawPart(g, part) {
     const { u, v, a } = part.pose, c = Math.cos(a), s = Math.sin(a), B = (o, l, w, z0, z1, col) => orientedBox(g, u + c * o, v + s * o, a, l, w, z0, z1, col);
     g.save(); g.translate(0, -part.pose.z);
+    if (this.far) { const L = { bus: 0.42, truck: 0.44, loco: 0.5, loco2: 0.52, wagon: 0.4, car: 0.25, van: 0.3 }[part.t]; B(0, L, part.t === 'car' ? 0.13 : 0.18, 0, part.t === 'car' ? 6 : 9, part.t === 'wagon' ? part.cargo : part.col); g.restore(); return; } // långt ut räcker en låda
+    { const L = { bus: 0.42, truck: 0.44, loco: 0.5, loco2: 0.52, wagon: 0.4, car: 0.25, van: 0.3 }[part.t] / 2, W = part.t === 'car' ? 0.07 : 0.1, q = [[L, W], [L, -W], [-L, -W], [-L, W]].map(([p, o]) => { const [x, y] = iso(u + c * p - s * o, v + s * p + c * o); return [x + 2.6, y + 0.2]; }); poly(g, q, 'rgba(18,28,40,.28)');
+      if (this.fine) for (const o of part.t === 'wagon' || part.t.startsWith('loco') ? [-0.15, 0.15] : [-L * 0.6, L * 0.6]) B(o, 0.07, W * 1.9, 0, 2.2, '#26282b'); } // skugga och hjul
     const front = c + s > 0; // rita den bortre delen först
     const seq = (...f) => (front ? f : f.reverse()).forEach(x => x());
     if (part.t === 'bus') { B(0, 0.42, 0.17, 1.5, 6, part.col); B(0, 0.41, 0.165, 6, 9, '#cfe2ea'); B(0, 0.42, 0.17, 9, 10.5, '#f3efe4'); }
@@ -81,69 +99,124 @@ export class Renderer {
     const g = this.g, c = this.cam, P = this.P, n = S.size, z = c.z * this.dpr;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#4c89a8'; g.fillRect(0, 0, this.cv.width, this.cv.height);
     g.setTransform(z, 0, 0, z, this.cv.width / 2 - c.x * z, this.cv.height / 2 - c.y * z);
-    useSheet(z);
     const hw = this.w / 2 / c.z, hh = this.h / 2 / c.z;
     const x0 = c.x - hw - 80, x1 = c.x + hw + 80, d0 = Math.max(0, Math.floor((c.y - hh) / TH) - 2), d1 = Math.min(2 * n - 2, Math.ceil((c.y + hh) / TH) + 13);
-    const each = f => { for (let d = d0; d <= d1; d++) { const a = Math.max(0, d - n + 1, Math.ceil((x0 / TW + d) / 2)), b = Math.min(n - 1, d, Math.floor((x1 / TW + d) / 2)); for (let x = a; x <= b; x++) f(x, d - x, (d - x) * n + x, (2 * x - d) * TW, d * TH - base[(d - x) * n + x] * LV, d); if (f.end) f.end(d); } };
+    const r = this.rot, [o0, pa, pb] = [[0, 1, n], [(n - 1) * n, -n, 1], [n * n - 1, -1, -n], [n - 1, n, -1]][r]; // vyns ruta (a, b) är världens ruta o0 + a * pa + b * pb
+    const each = f => { for (let d = d0; d <= d1; d++) { const a = Math.max(0, d - n + 1, Math.ceil((x0 / TW + d) / 2)), b = Math.min(n - 1, d, Math.floor((x1 / TW + d) / 2)); for (let q = a; q <= b; q++) { const i = o0 + q * pa + (d - q) * pb; f(i % n, i / n | 0, i, (2 * q - d) * TW, d * TH - base[i] * LV, d); } if (f.end) f.end(d); } };
+    this.sea = seasonOf(S); this.seaT = Math.min(256, seasonAge(S) / 12 * 256);
     const st = new Map(S.stations.map(s => [s.i, s]));
-    if (c.z * this.dpr <= 0.9) { const q = this.groundCache(S), m = n * TW; g.drawImage(q, -m, -TOP, 2 * m, 2 * n * TH + TOP); }
-    else each((x, y, i, sx, sy) => {
-      const t = S.terrain[i], h = S.shade[i];
-      put(g, P.ground[t][slope[i]][h & (slope[i] ? 1 : 3)], sx, sy);
-      if (t === WATER) for (let d = 0; d < 4; d++) { const q = neighbor(S, i, d); if (q >= 0 && S.terrain[q] !== WATER) put(g, P.shore[d], sx, sy); }
-    });
-    each((x, y, i, sx, sy) => {
-      const s = st.get(i), w = S.terrain[i] === WATER;
-      if (s) put(g, P.stS(s.kind, S[s.kind][i]).ground, sx, sy);
-      if (S.portal[i]) return this.portalRoad(S, i, x, y, g);
-      if (S.road[i] || s?.kind === 'road') put(g, P.roadS(S.road[i], S.own[i] === 2, w, slope[i]), sx, sy);
-      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(S.rail[i], w, S.road[i] > 0 && !w, slope[i]), sx, sy);
-    });
+    const glint = [], K = this.keysOf(S); this.st = st;
+    each((x, y, i, sx, sy) => { const k = this.key(S, i); if (K[i] !== k) { K[i] = k; this.touch(i); } if (!(k & 7) && S.shade[i] < 70) glint.push(sx + (S.shade[i] % 9 - 4) * 3, sy + 9 + S.shade[i] % 13, S.shade[i]); });
+    this.chunks(S, g, z, [c.x - hw, c.y - hh, c.x + hw, c.y + hh]); useSheet(z);
+    if (glint.length) { g.strokeStyle = 'rgba(235,248,252,.5)'; g.lineWidth = 0.9; g.beginPath(); for (let k = 0; k < glint.length; k += 3) { const w = 4 + 3 * Math.sin(this.time * 1.4 + glint[k + 2]), x = glint[k] + Math.sin(this.time * 0.5 + glint[k + 2]) * 3; g.moveTo(x - w, glint[k + 1]); g.lineTo(x + w, glint[k + 1]); } g.stroke(); }
+    if (this.grid) { // rutnätet följer höjderna. Långt ut ritas bara var fjärde linje
+      const step = c.z < 0.55 ? 4 : 1, m = n + 1, H = (x, y) => this.proj(x, y, S.hgt[y * m + x] * LV); g.strokeStyle = 'rgba(25,45,60,.34)'; g.lineWidth = Math.max(0.7, 0.8 / c.z); g.beginPath();
+      each((x, y) => { const X = x % step === 0, Y = y % step === 0; if (!X && !Y) return; const p = H(x, y); if (Y) { g.moveTo(...p); g.lineTo(...H(x + 1, y)); } if (X) { g.moveTo(...p); g.lineTo(...H(x, y + 1)); } }); g.stroke();
+    }
     this.overlay(S, ui, g);
     this.railOwn = new Map(); for (const v of S.vehicles) if (v.kind === 'rail') for (const i of ownedTiles(S, v)) this.railOwn.set(i, v.id);
     // Fordon sorteras in bland husen efter djup
     const bucket = new Map(), addB = (k, f) => { const b = bucket.get(k); b ? b.push(f) : bucket.set(k, [f]); };
     const all = [...S.vehicles, ...S.cars], T = traffic(S), lights = new Set(this.cam.z > 0.55 ? S.lights : []);
     this.arm ??= new Map(); for (const [i, t] of this.arm) if (!T.gates.has(i)) t <= 0 ? this.arm.delete(i) : this.arm.set(i, t - dt * 2.5); for (const i of T.gates) this.arm.set(i, Math.min(1, (this.arm.get(i) || 0) + dt * 2.5));
-    for (const v of all) for (const p of this.parts(S, v)) addB(Math.floor(p.pose.u) + Math.floor(p.pose.v), { k: p.pose.u + p.pose.v, p });
-    const house = this.houses(S), ind = new Map(S.industries.flatMap(o => [[(o.y + 1) * n + o.x + 1, o], [o.yard, o]]));
+    const near = v => { const i = v.trail[v.trail.length - 1] % (n * n), [a, q] = this.view(i % n + 0.5, (i / n | 0) + 0.5), X = (a - q) * TW, Y = (a + q) * TH; return Math.abs(X - c.x) < hw + 260 && Y > c.y - hh - 160 && Y < c.y + hh + 260; }; this.fine = z > 1.1; this.far = z <= 0.65;
+    for (const v of all) if (near(v)) for (const p of this.parts(S, v)) addB(Math.floor(p.pose.u) + Math.floor(p.pose.v), { k: p.pose.u + p.pose.v, p });
+    const house = this.houses(S), ind = new Map(S.industries.flatMap(o => { const e = sizeOfIndustry(o) - 1; return [[(o.y + (r === 0 || r === 3 ? e : 0)) * n + o.x + (r < 2 ? e : 0), o], [o.yard, o]]; })); // den främsta rutan i vyn
+    const baked = z <= 0.65; // långt ut ligger även skog och berg i kartbitarna
     const objs = (x, y, i, sx, sy) => {
-      if (S.occ[i] === 1) { const h = house.get(i); if (h) { if (slope[i]) put(g, P.found, sx, sy); put(g, P.house[h.l][h.v], sx, sy - (slope[i] ? LV : 0)); } }
-      else if (S.occ[i] === 3) { const o = ind.get(i), c = o && outOf(o); if (o) { if (slope[i]) put(g, P.found, sx, sy); put(g, P.yard[c][Math.min(9, Math.ceil((o.stock[c] || 0) / STOCK_MAX * 9 - 0.05))], sx, sy - (slope[i] ? LV : 0)); } }
-      else if (S.occ[i] === 2) { const o = ind.get(i); if (o) { put(g, P.ind[o.type], sx, sy - 2 * TH); this.smoke(S, o, g, sx, sy - 2 * TH); } }
+      const q = K[i]; if (!(q & BUILT)) { const t = q & 7; if (baked || t !== FOREST && t !== MOUNTAIN && (t !== 1 || S.shade[i] <= 246)) return; } // tom ruta
+      const se = q >> 3 & 3, w = se === 0 ? 1 : 0;
+      if (S.occ[i] === 1) { const h = house.get(i); if (h) { if (slope[i]) put(g, P.found[w], sx, sy); const k = h.v + S.shade[i] * 4, L = h.s === 1 ? P.shop[w][r][h.l] : h.s === 2 ? P.church[w][r] : P.house[w][r][h.l]; put(g, L[k % L.length], sx, sy - (slope[i] ? LV : 0)); } }
+      else if (S.occ[i] === 3) { const o = ind.get(i), c = o && outOf(o); if (o) { if (slope[i]) put(g, P.found[w], sx, sy); put(g, P.yard[c][Math.min(9, Math.ceil((o.stock[c] || 0) / STOCK_MAX * 9 - 0.05))], sx, sy - (slope[i] ? LV : 0)); } }
+      else if (S.occ[i] === 2) { const o = ind.get(i); if (o?.type === 'bensin') put(g, P.pump[w][r], sx, sy); else if (o) { put(g, P.ind[w][r][o.type], sx, sy - 2 * TH); this.smoke(S, o, g, sx, sy - 2 * TH); } }
       else {
         const s = st.get(i);
-        if (s) put(g, P.stS(s.kind, S[s.kind][i]).top, sx, sy);
+        if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r)).top, sx, sy);
         else if (S.sig[i]) this.signal(S, i, x, y, g);
         else if (S.portal[i]) this.portalArch(S, i, x, y, g);
         else if (S.road[i] && S.rail[i]) this.gates(S, i, x, y, g);
         else if (lights.has(i)) this.lightPosts(S, i, x, y, g);
-        else if (!S.road[i] && !S.rail[i]) { const t = S.terrain[i], h = S.shade[i]; if (slope[i] && t !== MOUNTAIN) sy -= LV / 2; if (t === FOREST) put(g, P.forest[h & 7], sx, sy); else if (t === MOUNTAIN) put(g, P.mount[this.peak(S, i)], sx, sy); else if (t === BOG) put(g, P.bog[h & 3], sx, sy); else if (t === ROCK) put(g, P.rock[h & 3], sx, sy); else if (t === 1 && h > 246) put(g, P.forest[h & 7], sx, sy); }
+        else if (!S.road[i] && !S.rail[i]) { const t = S.terrain[i], h = S.shade[i]; if (slope[i] && t !== MOUNTAIN) sy -= LV / 2; if (t === FOREST) put(g, P.forest[se][this.rim(S, i) ? 8 + (h & 3) : h & 7], sx, sy); else if (t === MOUNTAIN) put(g, P.mount[w][this.peak(S, i)], sx, sy); else if (t === 1 && h > 246) put(g, P.forest[se][h & 7], sx, sy); }
       }
     };
     objs.end = d => {
       const b = bucket.get(d); if (b) for (const o of b.sort((a, q) => a.k - q.k)) this.drawPart(g, o.p);
-      for (const s of S.stations) if (s.kind === 'rail' && s.i % n + (s.i / n | 0) === d) { const f = P.stS('rail', S.rail[s.i]).front, x = s.i % n; put(g, f, (2 * x - d) * TW, d * TH - base[s.i] * LV); }
+      for (const s of S.stations) if (s.kind === 'rail') { const [a, q] = this.view(s.i % n + 0.5, (s.i / n | 0) + 0.5); if (Math.floor(a) + Math.floor(q) === d) put(g, P.stS('rail', rotl(S.rail[s.i], r)).front, (a - q) * TW, d * TH - base[s.i] * LV); }
     };
     each(objs);
     if (ui.preview?.top) this.overlayTop(S, ui, g);
+    if (ui.ghost) { // fabriken som ska byggas, halvt genomskinlig
+      const T = ui.preview.tiles.map(i => this.view(i % n + 0.5, (i / n | 0) + 0.5)).sort((a, b) => b[0] + b[1] - a[0] - a[1])[0], x = (T[0] - T[1]) * TW, y = (T[0] + T[1] - 1) * TH - base[ui.preview.tiles[0]] * LV;
+      g.globalAlpha = 0.7; ui.ghost === 'bensin' ? put(g, P.pump[0][r], x, y) : put(g, P.ind[0][r][ui.ghost], x, y - 2 * TH); g.globalAlpha = 1;
+    }
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.sea === 0 && !this.still) this.snow(S, g);
     this.labels(S, ui, g, dt);
     if (performance.now() - this.miniAt > 700) { this.drawMini(S); this.miniAt = performance.now(); }
     this.miniView(S);
   }
-  /** Hela markytan i halv upplösning, för utzoomat läge. Bara ändrade rutor ritas om. */
-  groundCache(S) {
-    const n = S.size, P = this.P;
-    if (this.gcS !== S || this.gcH !== S.hgt) { this.gcS = S; this.gcH = S.hgt; this.gc = document.createElement('canvas'); this.gk = Math.min(0.5, 88 / n); this.gc.width = n * 2 * TW * this.gk; this.gc.height = (n * 2 * TH + TOP) * this.gk; this.gcT = new Uint8Array(n * n).fill(255); }
-    const g = this.gc.getContext('2d'); g.setTransform(this.gk, 0, 0, this.gk, n * TW * this.gk, TOP * this.gk); const { base, slope } = shapeOf(S);
-    for (let i = 0; i < n * n; i++) {
-      const t = S.terrain[i]; if (this.gcT[i] === t) continue; this.gcT[i] = t;
-      const x = i % n, y = i / n | 0, sx = (x - y) * TW, sy = (x + y) * TH - base[i] * LV;
-      put(g, P.ground[t][slope[i]][S.shade[i] & (slope[i] ? 1 : 3)], sx, sy);
-      if (t === WATER) for (let d = 0; d < 4; d++) { const q = neighbor(S, i, d); if (q >= 0 && S.terrain[q] !== WATER) put(g, P.shore[d], sx, sy); }
+  /** Årstiden kommer fläckvis, ruta för ruta, under de första tolv dagarna. */
+  seaOf(S, i) { return S.shade[i] < this.seaT ? this.sea : (this.sea + 3) & 3; }
+  bits(S, kind, i) { const e = BEND[S[kind][i]]; if (!e) return 0; const b = diagBits(S, kind, i), r = this.rot; return (e[0] + r) % 4 < (e[1] + r) % 4 ? b : (b & 1) << 1 | b >> 1; }
+  tile(S, g, i, sx, sy, sl) {
+    const P = this.P, t = S.terrain[i], h = S.shade[i], r = this.rot, se = this.seaOf(S, i), n = S.size;
+    if (t === WATER) { put(g, P.water[h & 3], sx, sy); for (let d = 0; d < 4; d++) { const q = neighbor(S, i, d); if (q >= 0 && S.terrain[q] !== WATER) put(g, P.shore[(d + r) & 3], sx, sy); } return; }
+    const turn = ((i % n >> 2) + ((i / n | 0) >> 2) + r) & 1; put(g, P.ground[se][t === 5 && turn ? 8 : t][rotl(sl, r)][h & (sl ? 1 : 3)], sx, sy);
+    // Grannarnas mark tonas in från kanter och hörn. Bit 0-3 kanterna N O S V, bit 4-7 hörnen N O S V
+    const T = S.terrain, x = i % n, y = i / n | 0, my = SPILL[t]; let any = 0; if (x < 1 || y < 1 || x > n - 2 || y > n - 2) return;
+    for (let k = 0; k < 8; k++) {
+      const q = i + OFF[k][0] + OFF[k][1] * n, o = T[q]; if (o === t ? this.seaT >= 256 : SPILL[o] <= my || SPILL[o] < 1) continue;
+      const so = this.seaOf(S, q); if (o === t && !(so === this.sea && se !== so)) continue; BITS[so * 8 + o] |= 1 << k; any = 1;
     }
-    return this.gc;
+    if (any) for (let so = 0; so < 4; so++) for (const o of ORDER) {
+      const m = BITS[so * 8 + o]; if (!m) continue; BITS[so * 8 + o] = 0; const L = P.blend[so][o][rotl(sl, r)];
+      for (let k = 0; k < 4; k++) { if (m & 1 << k) put(g, L[(k + r) & 3], sx, sy); else if (m & 16 << k && !(m & 1 << ((k + 3) & 3))) put(g, L[4 + ((k + r) & 3)], sx, sy); }
+    }
+  }
+  /** Ligger rutan vid kanten av sin marktyp? Då glesas träd, sten och tuvor ut. */
+  rim(S, i) { const T = S.terrain, n = S.size, t = T[i]; return T[i - 1] !== t || T[i + 1] !== t || T[i - n] !== t || T[i + n] !== t; }
+  snow(S, g) { g.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 90; k++) { const v = 26 + (k % 5) * 9, x = ((k * 197.3 + Math.sin(this.time * 0.6 + k) * 22 + this.time * 9) % (this.w + 40)) - 20, y = (k * 131.7 + this.time * v) % this.h, r = 1 + (k % 3) * 0.6; g.fillRect(x, y, r, r); } }
+  // --- Kartbitar: mark, vägar, sten och myr ritas en gång och sparas tills något i biten ändras ---
+  keysOf(S) {
+    if (this.kS !== S || this.kRot !== this.rot) { this.kS = S; this.kRot = this.rot; this.kHgt = S.hgt; this.K = new Int32Array(S.size ** 2).fill(-1); this.bits_ ??= new Map(); for (const b of this.bits_.values()) (this.pool ??= []).push(b.cv); this.bits_.clear(); }
+    if (this.kHgt !== S.hgt) { this.kHgt = S.hgt; for (const b of this.bits_.values()) b.dirty = true; }
+    return this.K;
+  }
+  /** Allt som avgör hur rutan ser ut på marken. */
+  key(S, i) { const t = S.terrain[i]; return t | (t === WATER ? 0 : this.seaOf(S, i)) << 3 | S.road[i] << 5 | S.rail[i] << 9 | (S.own[i] === 2 ? 1 << 13 : 0) | (S.portal[i] ? 1 << 14 : 0) | (this.st.has(i) ? 1 << 15 : 0) | (S.occ[i] ? 1 << 16 : 0); }
+  touch(i, but) {
+    const S = this.S, n = S.size, [a, b] = this.view(i % n + 0.5, (i / n | 0) + 0.5), x = (a - b) * TW, y = (a + b) * TH - shapeOf(S).base[i] * LV;
+    for (const q of this.bits_.values()) if (q !== but && x + 104 > q.x && x - 104 < q.x + q.w && y + 80 > q.y && y - 110 < q.y + q.w) q.dirty = true;
+  }
+  chunks(S, g, z, [x0, y0, x1, y1]) {
+    const res = z <= 0.65 ? 0.5 : z <= 1.1 ? 1 : 2, w = CHUNK / res, M = this.bits_, now = ++this.stamp || (this.stamp = 1); let budget = 2;
+    const lx = S.size * TW, ly = 2 * S.size * TH;
+    for (let cy = Math.floor(Math.max(y0, -TOP) / w); cy * w < Math.min(y1, ly); cy++) for (let cx = Math.floor(Math.max(x0, -lx) / w); cx * w < Math.min(x1, lx); cx++) {
+      const id = `${res}/${cx}/${cy}`; let q = M.get(id);
+      if (!q) { const cv = this.pool?.pop() || Object.assign(document.createElement('canvas'), { width: CHUNK + 4, height: CHUNK + 4 }); M.set(id, q = { cv, x: cx * w, y: cy * w, w, res }); this.paint(S, q); }
+      else if (q.dirty && budget > 0 && (q.at ?? 0) < now - 6) { budget--; q.at = now; this.paint(S, q); }
+      q.used = now; const e = 1 / res; g.drawImage(q.cv, 1, 1, CHUNK + 2, CHUNK + 2, q.x - e, q.y - e, w + 2 * e, w + 2 * e); // en bildpunkts överlapp döljer skarvarna
+    }
+    if (M.size > 70) for (const [id, q] of [...M].sort((a, b) => a[1].used - b[1].used).slice(0, M.size - 60)) if (q.used < now) { M.delete(id); (this.pool ??= []).push(q.cv); }
+  }
+  paint(S, q) {
+    const g = q.cv.getContext('2d'), n = S.size, r = this.rot, { base, slope } = shapeOf(S), P = this.P, K = this.K, e = 2 / q.res; q.dirty = false;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, CHUNK + 4, CHUNK + 4); g.setTransform(q.res, 0, 0, q.res, 2 - q.x * q.res, 2 - q.y * q.res); useSheet(q.res);
+    const x0 = q.x - e - 40, x1 = q.x + q.w + e + 40, y0 = q.y - e - 60, y1 = q.y + q.w + e + (q.res < 1 ? 90 : 30), L = [];
+    for (let d = Math.max(0, Math.floor(y0 / TH)); d <= Math.min(2 * n - 2, Math.ceil((y1 + 8 * LV) / TH)); d++) for (let a = Math.max(0, d - n + 1, Math.ceil((x0 / TW + d) / 2)), b = Math.min(n - 1, d, Math.floor((x1 / TW + d) / 2)); a <= b; a++) {
+      const [u, v] = this.unview(a + 0.5, d - a + 0.5), i = Math.floor(v) * n + Math.floor(u), sy = d * TH - base[i] * LV; if (sy < y0 || sy > y1) continue;
+      const k = this.key(S, i); if (K[i] !== k) { K[i] = k; this.touch(i, q); } const sx = (2 * a - d) * TW; L.push(i, sx, sy); this.tile(S, g, i, sx, sy, slope[i]);
+    }
+    for (let k = 0; k < L.length; k += 3) {
+      const i = L[k], sx = L[k + 1], sy = L[k + 2], t = S.terrain[i], w = t === WATER, x = i % n, y = i / n | 0;
+      if (!(K[i] & BUILT)) { if (t === BOG || t === ROCK) put(g, (t === BOG ? P.bog : P.rock)[this.seaOf(S, i) ? 0 : 1][(S.shade[i] & 3) + (this.rim(S, i) ? 4 : 0)], sx, sy - (slope[i] ? LV / 2 : 0));
+        else if (q.res < 1) { const h = S.shade[i], se = this.seaOf(S, i); if (t === MOUNTAIN) put(g, P.mount[se ? 0 : 1][this.peak(S, i)], sx, sy); else if (t === FOREST || (t === 1 && h > 246)) put(g, P.forest[se][t === FOREST && this.rim(S, i) ? 8 + (h & 3) : h & 7], sx, sy - (slope[i] ? LV / 2 : 0)); }
+        continue; }
+      const s = this.st.get(i); if (s) put(g, P.stS(s.kind, rotl(S[s.kind][i], r)).ground, sx, sy);
+      if (S.portal[i]) { this.portalRoad(S, i, x, y, g); continue; }
+      if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i)), sx, sy);
+      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
+    }
   }
   peak(S, i) { // högre toppar längre in i bergen
     if (this.pkS !== S) { this.pkS = S; this.pk = new Int8Array(S.terrain.length).fill(-1); }
@@ -157,7 +230,7 @@ export class Renderer {
   /** Punkt i en ruta sedd längs riktning d: a framåt, b åt vänster, z ovanför marken (eller ovanför höjden abs). */
   local(S, x, y, d, abs = null) {
     const dx = [0, 1, 0, -1][d], dy = [-1, 0, 1, 0][d];
-    return (a, b, z = 0) => { const u = x + 0.5 + dx * a + dy * b, v = y + 0.5 + dy * a - dx * b; return iso(u, v, z + (abs ?? heightAt(S, u, v)) * LV); };
+    return (a, b, z = 0) => { const u = x + 0.5 + dx * a + dy * b, v = y + 0.5 + dy * a - dx * b; return this.proj(u, v, z + (abs ?? heightAt(S, u, v)) * LV); };
   }
   portalRoad(S, i, x, y, g) {
     const d = S.portal[i] - 1, z = edgeHeight(S, i, (d + 2) % 4), Q = this.local(S, x, y, d, z), rail = S.rail[i] > 0;
@@ -167,7 +240,7 @@ export class Renderer {
     else for (let a = -0.45; a < 0; a += 0.2) poly(g, [Q(a, 0.012), Q(a + 0.09, 0.012), Q(a + 0.09, -0.012), Q(a, -0.012)], '#e8e2cc');
   }
   portalArch(S, i, x, y, g) {
-    const d = S.portal[i] - 1, Q = this.local(S, x, y, d, edgeHeight(S, i, (d + 2) % 4)), A = 0.06;
+    const e = S.portal[i] - 1, d = (e + this.rot) % 4, Q = this.local(S, x, y, e, edgeHeight(S, i, (e + 2) % 4)), A = 0.06; // d: riktningen i vyn
     if (d === 0 || d === 3) {
       const lit = d === 0 ? '#c2baa8' : '#a29a89';
       poly(g, [Q(A, 0.46), Q(A, -0.46), Q(A, -0.46, 15), Q(A, -0.3, 21), Q(A, 0.3, 21), Q(A, 0.46, 15)], lit);
@@ -181,7 +254,7 @@ export class Renderer {
   /** Bommar på varje väginfart, till höger i färdriktningen. */
   gates(S, i, x, y, g) {
     const t = Math.max(0, this.arm.get(i) || 0), blink = t > 0.1 && (this.time * 3 | 0) % 2;
-    for (const d of [3, 0, 1, 2]) if (S.road[i] & (1 << d)) {
+    for (const d of [3, 0, 1, 2].map(k => (k - this.rot + 4) % 4)) if (S.road[i] & (1 << d)) {
       const Q = this.local(S, x, y, (d + 2) % 4), [px, py] = Q(-0.44, -0.33), [ex, ey] = Q(-0.44, 0.05, 8), ux = px, uy = py - 27;
       g.fillStyle = '#4a4d50'; g.fillRect(px - 1.2, py - 14, 2.4, 14); g.fillStyle = blink ? '#ff4a35' : '#5a2a26'; g.beginPath(); g.arc(px, py - 15, 2.3, 0, 7); g.fill();
       const sx = px, sy = py - 8, tx = ux + (ex - ux) * t, ty = uy + (ey - uy) * t; g.lineCap = 'butt';
@@ -189,7 +262,7 @@ export class Renderer {
     }
   }
   lightPosts(S, i, x, y, g) {
-    for (const d of [3, 0, 1, 2]) if (S.road[i] & (1 << d)) {
+    for (const d of [3, 0, 1, 2].map(k => (k - this.rot + 4) % 4)) if (S.road[i] & (1 << d)) {
       const [px, py] = this.local(S, x, y, (d + 2) % 4)(-0.46, -0.34), go = isGreen(S, i, d % 2);
       g.fillStyle = '#3b3f42'; g.fillRect(px - 0.7, py - 14, 1.4, 14); g.fillRect(px - 2.4, py - 21, 4.8, 9);
       g.fillStyle = go ? '#4a3a38' : '#ff5a43'; g.beginPath(); g.arc(px, py - 18.7, 1.7, 0, 7); g.fill(); g.fillStyle = go ? '#6df08c' : '#3c4a41'; g.beginPath(); g.arc(px, py - 14.4, 1.7, 0, 7); g.fill();
@@ -212,16 +285,16 @@ export class Renderer {
   }
   smoke(S, o, g, sx, sy) {
     const q = SMOKE[o.type]; if (!q || S.day - o.activeDay > 4) return;
-    const [x, y] = iso(q[0], q[1], q[2]);
+    const [x, y] = iso(...turned(q[0], q[1], 2, this.rot), q[2]);
     for (let k = 0; k < 4; k++) { const t = (this.time * 0.35 + k / 4 + o.id * 0.13) % 1; g.fillStyle = `rgba(235,232,225,${0.6 * (1 - t)})`; g.beginPath(); g.arc(sx + x + t * 16, sy + y - t * 30, 2.5 + t * 7, 0, 7); g.fill(); }
   }
   /** Markeringen en gång till ovanpå träd och berg, så att ytan syns medan man drar. */
   overlayTop(S, ui, g) {
-    const n = S.size, H = (x, y) => iso(x, y, S.hgt[y * (n + 1) + x] * LV);
+    const n = S.size, H = (x, y) => this.proj(x, y, S.hgt[y * (n + 1) + x] * LV);
     for (const i of ui.preview.tiles) { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], ui.preview.ok ? 'rgba(255,214,79,.42)' : 'rgba(200,50,30,.42)'); }
   }
   overlay(S, ui, g) {
-    const n = S.size, H = (x, y) => iso(x, y, S.hgt[y * (n + 1) + x] * LV), T = (i, col) => { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], col); };
+    const n = S.size, H = (x, y) => this.proj(x, y, S.hgt[y * (n + 1) + x] * LV), T = (i, col) => { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], col); };
     const area = (i, r, fill, line) => { const x = i % n, y = i / n | 0, a = Math.max(0, x - r), b = Math.max(0, y - r), e = Math.min(n, x + r + 1), f = Math.min(n, y + r + 1), pts = []; for (let k = a; k < e; k++) pts.push(H(k, b)); for (let k = b; k < f; k++) pts.push(H(e, k)); for (let k = e; k > a; k--) pts.push(H(k, f)); for (let k = f; k > b; k--) pts.push(H(a, k)); for (let q = b; q < f; q++) for (let k = a; k < e; k++) T(q * n + k, fill); poly(g, pts, 'rgba(0,0,0,0)'); g.strokeStyle = line; g.lineWidth = 2; g.stroke(); };
     if (ui.radius) area(ui.radius.i, RADIUS[ui.radius.kind], 'rgba(255,240,180,.24)', '#fff3c4');
     if (ui.tunnels) S.tun.forEach((t, i) => { if (t) T(i, 'rgba(40,30,60,.45)'); });
@@ -244,16 +317,18 @@ export class Renderer {
     };
     if (z > 0.55) for (const o of S.industries) if (o.yard !== undefined) { const c = outOf(o), n = Math.floor(o.stock[c] || 0), [x, y] = this.toScreen(o.yard % S.size + 0.5, (o.yard / S.size | 0) + 0.5, 22); chip(x, y, CARGO[c].color, `${n}/${STOCK_MAX}`, n >= STOCK_MAX); }
     if (z > 0.55) for (const s of S.stations) s.lots.filter(l => l.n >= 1).forEach((l, k) => { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5), n = Math.floor(l.n); chip(x, y + 15 * z + 8 + k * 18, CARGO[l.c].color, `${n}/${TRANSFER_MAX[s.kind]}`, n >= TRANSFER_MAX[s.kind]); });
-    if (z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + 1, o.y + 1, 84); sign(x, y, o.name, 'rgba(250,245,230,.93)', '#3a342b', 11); }
+    if (z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? '#2f6b45' : 'rgba(250,245,230,.93)', o.own ? '#fff' : '#3a342b', 11); }
     const marks = ui.marks || [];
     for (const s of S.stations) if (z > 0.8 || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); const k = marks.indexOf(s.id); sign(x, y, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
-    for (const t of S.towns) { const [x, y] = this.toScreen(t.x + 0.5, t.y + 0.5, 60); sign(x, y, t.name, '#1f5a9c', '#fff', z < 0.5 ? 11 : 14, z < 0.45 ? '' : kr(t.pop)); }
-    if (ui.sel?.type === 'vehicle') { const v = S.vehicles.find(q => q.id === ui.sel.id), p = v && this.pose(S, v); if (p) { const [x, y] = this.toScreen(p.u, p.v, 24 + p.z - heightAt(S, p.u, p.v) * LV); g.fillStyle = '#ffd64f'; g.strokeStyle = '#2b2620'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 7, y - 10); g.lineTo(x + 7, y - 10); g.lineTo(x, y); g.closePath(); g.fill(); g.stroke(); } }
+    for (const t of S.towns) { const [x, y] = this.toScreen(t.x + 0.5, t.y + 0.5, 60 + Math.min(110, Math.sqrt(t.pop) * 1.3)); sign(x, y, t.name, '#1f5a9c', '#fff', z < 0.5 ? 11 : 14, z < 0.45 ? '' : kr(t.pop)); }
+    if (ui.sel?.type === 'vehicle') { const v = S.vehicles.find(q => q.id === ui.sel.id), p = v && this.pose(S, v); if (p) { const [x, y] = this.poseScreen(p, 24); g.fillStyle = '#ffd64f'; g.strokeStyle = '#2b2620'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 7, y - 10); g.lineTo(x + 7, y - 10); g.lineTo(x, y); g.closePath(); g.fill(); g.stroke(); } }
     this.floats = this.floats.filter(f => this.time - f.t < 2.2);
     for (const f of this.floats) { const q = (this.time - f.t) / 2.2, [x, y] = this.toScreen(f.i % S.size + 0.5, (f.i / S.size | 0) + 0.5, 40); g.globalAlpha = 1 - q * q; g.font = `700 15px ${font}`; g.textAlign = 'center'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(25,45,30,.85)'; g.strokeText(f.text, x, y - q * 34); g.fillStyle = '#d9f59a'; g.fillText(f.text, x, y - q * 34); g.globalAlpha = 1; }
   }
   drawMini(S) {
-    const { base, slope } = shapeOf(S), n = S.size, im = new ImageData(n, n), C = [[77, 140, 171], [146, 176, 95], [88, 126, 76], [150, 147, 134], [220, 203, 153], [205, 181, 98], [112, 122, 84], [168, 169, 143]];
+    const { base, slope } = shapeOf(S), n = S.size, im = new ImageData(n, n), C = [
+      [[77, 140, 171], [226, 233, 237], [178, 196, 196], [186, 188, 186], [226, 222, 205], [214, 216, 212], [190, 198, 194], [204, 206, 202]], [[77, 140, 171], [156, 192, 99], [104, 146, 78], [150, 147, 134], [220, 203, 153], [160, 127, 87], [112, 122, 84], [168, 169, 143]],
+      [[77, 140, 171], [143, 179, 91], [88, 126, 76], [150, 147, 134], [220, 203, 153], [190, 185, 92], [112, 122, 84], [168, 169, 143]], [[77, 140, 171], [174, 176, 96], [160, 122, 62], [150, 147, 134], [220, 203, 153], [220, 182, 81], [140, 118, 76], [168, 169, 143]]][seasonOf(S)];
     for (let i = 0; i < n * n; i++) { const q = 0.9 + base[i] * 0.045 + (slope[i] & 1 ? -0.05 : slope[i] ? 0.03 : 0); let c = C[S.terrain[i]].map(k => Math.min(255, k * (S.terrain[i] ? q : 1))); if (S.rail[i]) c = [40, 40, 45]; else if (S.road[i]) c = [235, 228, 208]; if (S.occ[i] === 1) c = [166, 58, 38]; if (S.occ[i] === 2) c = [255, 214, 79]; im.data.set([...c, 255], i * 4); }
     for (const v of S.vehicles) if (v.trail[v.trail.length - 1] < n * n) im.data.set([255, 255, 255, 255], v.trail[v.trail.length - 1] * 4);
     this.mc ??= document.createElement('canvas'); this.mc.width = this.mc.height = n; this.mc.getContext('2d').putImageData(im, 0, 0);
@@ -262,7 +337,7 @@ export class Renderer {
     const m = this.mini, d = this.dpr, W = m.clientWidth, H = m.clientHeight; if (!W) return;
     if (m.width !== W * d) { m.width = W * d; m.height = H * d; }
     const g = m.getContext('2d'), k = W / 2 / S.size; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, m.width, m.height);
-    g.setTransform(k * d, k * d / 2, -k * d, k * d / 2, W / 2 * d, 0); g.imageSmoothingEnabled = true; if (this.mc) g.drawImage(this.mc, 0, 0);
+    g.setTransform(k * d, k * d / 2, -k * d, k * d / 2, W / 2 * d, 0); { const n = S.size, m = [null, [0, 1, -1, 0, n, 0], [-1, 0, 0, -1, n, n], [0, -1, 1, 0, 0, n]][this.rot]; if (m) g.transform(...m); } g.imageSmoothingEnabled = true; if (this.mc) g.drawImage(this.mc, 0, 0);
     g.setTransform(d, 0, 0, d, 0, 0); const q = W / (2 * S.size * TW), c = this.cam, w = this.w / c.z * q, h = this.h / c.z * q;
     g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(c.x * q + W / 2 - w / 2, c.y * q - h / 2, w, h);
   }

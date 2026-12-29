@@ -27,7 +27,7 @@ test('alla marktyper finns, kostar olika och ändrar vad en väg kostar', () => 
 test('godspriser: dyrare gods ger mer betalt, förädlat kostar i proportion till råvarorna, passagerare är gratis', () => {
   const goods = Object.values(CARGO).filter(c => c.cost).sort((a, b) => a.cost - b.cost);
   for (let k = 1; k < goods.length; k++) assert.ok(goods[k].rate >= goods[k - 1].rate && (goods[k].cost === goods[k - 1].cost || goods[k].rate > goods[k - 1].rate));
-  for (const D of Object.values(INDUSTRY)) if (D.recipe) {
+  for (const D of Object.values(INDUSTRY)) if (D.recipe && D.n) {
     const [out, n] = Object.entries(D.recipe.out)[0], raw = Object.entries(D.recipe.in).reduce((a, [c, q]) => a + q * CARGO[c].cost, 0) / n;
     assert.ok(Math.abs(CARGO[out].cost - raw * REFINE) <= 0.5);
   }

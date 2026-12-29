@@ -6,9 +6,13 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 
 ## Spelet
 
+- Kartan kan vridas i steg om 90 grader, hela varvet runt. Byggnaderna är ritade från fyra håll. Ett rutnät kan slås på i toppraden.
+- Vägar och järnvägar kan gå rakt och diagonalt.
+- Årstider som syns på kartan och påverkar skörd, skogsbruk, resande, post och vägfordonens fart.
+- Egna fabriker och bensinstationer. De är dyra att bygga, men varorna därifrån är gratis att hämta.
 - Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.
-- Fem råvaror, fem förädlande industrier och byar som köper livsmedel, bränsle och varor.
-- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter.
+- Fem råvaror, fem förädlande industrier och byar som köper livsmedel och varor i affärer och bränsle på bensinstationer.
+- Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter. De växer främst på ytan. Med tiden kommer höghus i centrum, som mest en tredjedel av husen. Ju tätare orten är, desto mer trafik.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
@@ -27,6 +31,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 | Livsmedelsfabrik | Spannmål | Livsmedel |
 | Raffinaderi | Råolja | Bränsle |
 | Fabrik | Stål + virke | Varor |
+| Bensinstation | Bränsle | |
 
 ## Köra lokalt
 
@@ -51,6 +56,7 @@ Testerna kräver Node 22 eller senare:
 
 ## Kända begränsningar
 
+- Stationshusen ritas alltid bakom spåret, så att tågen syns hur kartan än är vriden.
 - Stationer har plats för hur många tåg som helst.
 - Spelet kan inte förloras. Går kassan på minus kommer bara en varning.
 - Sparat spel finns bara i den webbläsare där du spelat.

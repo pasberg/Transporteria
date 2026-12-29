@@ -1,7 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, FIELD, BOG, ROCK, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
-import { growTown, refreshStations, upgradeSave } from './sim.js';
+import { growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
 
@@ -67,7 +67,7 @@ function makeHeights(S, h, water) {
 /** Ungefär hur många byar och industrier en kartstorlek får. */
 export function worldPlan(size) {
   const scale = size * size / (128 * 128);
-  return { towns: Math.max(4, Math.round(11 * scale)), industries: Object.fromEntries(Object.entries(INDUSTRY).map(([t, D]) => [t, Math.max(1, Math.round(D.n * scale))])) };
+  return { towns: Math.max(4, Math.round(11 * scale)), industries: Object.fromEntries(Object.entries(INDUSTRY).filter(([, D]) => D.n).map(([t, D]) => [t, Math.max(1, Math.round(D.n * scale))])) };
 }
 
 function mainland(S) { // största sammanhängande landmassan
@@ -87,7 +87,7 @@ function mainland(S) { // största sammanhängande landmassan
 export function createWorld({ seed = 'transporteria', size = 128, money = 400000 } = {}) {
   const N = size * size;
   const S = {
-    v: 1, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
+    v: 1, ver: 2, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
     own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
     portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
@@ -141,7 +141,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
   }
 
   // Industrier (2x2 rutor), minst en av varje sort
-  for (const [type, D] of Object.entries(INDUSTRY)) {
+  for (const [type, D] of Object.entries(INDUSTRY)) if (D.n) {
     for (let c = 0; c < plan.industries[type]; c++) for (let k = 0; k < 9000; k++) {
       const p = land[randInt(S, land.length)], x = p % size, y = p / size | 0;
       const near = k < 2500 ? size / 14 : k < 6000 ? 4 : 2.5;
@@ -158,6 +158,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
       break;
     }
   }
+  for (const t of S.towns) ensurePumps(S, t);
   varyLand(S);
   S.events = [];
   refreshStations(S);
@@ -191,12 +192,15 @@ function varyLand(S) {
 
 /** Lagerrutan bredvid en industri, där färdigt gods syns. */
 export function addYard(S, o) {
+  if (INDUSTRY[o.type].size === 1) return;
+  const i = yardSpot(S, o); if (i === undefined) return;
+  o.yard = i; S.occ[i] = 3; if (S.terrain[i] !== SAND) S.terrain[i] = GRASS;
+}
+export function yardSpot(S, o, taken = []) {
   const n = S.size, slope = shapeOf(S).slope, spots = [[2, 1], [1, 2], [2, 0], [0, 2], [-1, 1], [1, -1], [-1, 0], [0, -1]];
   const open = spots.map(([a, b]) => [o.x + a, o.y + b]).filter(([x, y]) => x > 0 && y > 0 && x < n - 1 && y < n - 1).map(([x, y]) => y * n + x)
-    .filter(i => !S.occ[i] && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !S.stations.some(s => s.i === i));
-  const i = open.find(k => !slope[k]) ?? open[0];
-  if (i === undefined) return;
-  o.yard = i; S.occ[i] = 3; if (S.terrain[i] !== SAND) S.terrain[i] = GRASS;
+    .filter(i => !taken.includes(i) && !S.occ[i] && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !S.stations.some(s => s.i === i));
+  return open.find(k => !slope[k]) ?? open[0];
 }
 
 export function link(S, kind, i, d) {
