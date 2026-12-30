@@ -16,12 +16,12 @@ test('perrongens längd avgör pris, yta och antal vagnar', () => {
   const { S, st, ids } = pair(3); assert.ok(sim.build(S, 'rail', st[0].i, st[1].i).ok);
   assert.deepEqual(st[0].tiles, [at(11, 46), at(12, 46), at(13, 46)]); for (const i of st[0].tiles) assert.equal(sim.stationAt(S, i), st[0]);
   const c = [1, 3].map(len => sim.canStation(S, 'rail', at(30, 20), { len }).cost); assert.equal(c[1] - c[0], 2 * (PRICE.platform + PRICE.rail));
-  assert.ok(sim.buyVehicle(S, 'lok1', Array(6).fill('pass'), ids, false).ok);
-  const no = sim.buyVehicle(S, 'lok2', Array(7).fill('pass'), ids, false); S.day = 366 * 6; assert.ok(!no.ok);
-  assert.match(sim.buyVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).msg, /rymmer bara 6/);
+  assert.ok(sim.addVehicle(S, 'lok1', Array(6).fill('pass'), ids, false).ok);
+  const no = sim.addVehicle(S, 'lok2', Array(7).fill('pass'), ids, false); S.day = 366 * 6; assert.ok(!no.ok);
+  assert.match(sim.addVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).msg, /rymmer bara 6/);
   const m = S.money, p = sim.planExtend(S, st[0]); assert.ok(sim.extendStation(S, st[0]).ok); assert.equal(m - S.money, p.cost); assert.equal(sim.wagonsAt(st[0]), 8);
-  assert.ok(!sim.buyVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).ok, 'kortaste perrongen gäller'); assert.ok(sim.extendStation(S, st[1]).ok);
-  assert.ok(sim.buyVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).ok);
+  assert.ok(!sim.addVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).ok, 'kortaste perrongen gäller'); assert.ok(sim.extendStation(S, st[1]).ok);
+  assert.ok(sim.addVehicle(S, 'lok2', Array(7).fill('pass'), ids, false).ok);
   while (sim.extendStation(S, st[0]).ok); assert.equal(st[0].tiles.length, 6);
 });
 
@@ -35,7 +35,7 @@ test('perrongen följer spåret, ansluts i ändarna och rivs hel', () => {
 });
 
 test('tåget står utmed perrongen och går fram och tillbaka', () => {
-  const { S, st, ids } = pair(3); sim.build(S, 'rail', st[0].i, st[1].i); const v = sim.buyVehicle(S, 'lok1', Array(6).fill('pass'), ids, false).vehicle; let seen = 0, trips = 0, was = '';
+  const { S, st, ids } = pair(3); sim.build(S, 'rail', st[0].i, st[1].i); const v = sim.addVehicle(S, 'lok1', Array(6).fill('pass'), ids, false).vehicle; let seen = 0, trips = 0, was = '';
   while (S.day < 400) { sim.tick(S); S.events = []; if (v.state === 'load' && was === 'move') { trips++; } if (v.state === 'load' && trips) { seen++; assert.equal(v.pull, 0, 'alla vagnar syns'); assert.deepEqual(sim.ownedTiles(S, v), []); assert.ok(v.trail.slice(-3).every(i => sim.stationAt(S, i))); } was = v.state; }
   assert.ok(trips > 6 && seen > 10, `${trips} ${seen}`);
 });

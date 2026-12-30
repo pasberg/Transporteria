@@ -19,7 +19,7 @@ test('bilar håller avstånd och köar bakom en långsammare', () => {
   const { S, at } = flat(); town(S, 6, 10); town(S, 50, 10);
   const a = sim.placeStation(S, 'road', at(6, 11)).station, b = sim.placeStation(S, 'road', at(50, 11)).station;
   assert.ok(sim.build(S, 'road', a.i, b.i).ok);
-  for (let k = 0; k < 12; k++) assert.ok(sim.buyVehicle(S, k % 3 ? 'post1' : 'buss1', [k % 3 ? 'post' : 'pass'], [a.id, b.id], false).ok);
+  for (let k = 0; k < 12; k++) assert.ok(sim.addVehicle(S, k % 3 ? 'post1' : 'buss1', [k % 3 ? 'post' : 'pass'], [a.id, b.id], false).ok);
   let held = 0;
   day(S, 400, () => {
     const L = new Map();
@@ -37,8 +37,8 @@ test('bommar: aldrig bil och tåg på samma plankorsning', () => {
   S.occ[at(28, 53)] = 0; for (const h of T[3].houses) if (h.i === at(30, 53)) S.occ[h.i] = 0;
   assert.ok(sim.build(S, 'rail', A.i, B.i).ok); assert.ok(sim.build(S, 'road', C.i, D.i).ok);
   assert.ok(sim.buildSiding(S, A.i, B.i).ok);
-  for (let k = 0; k < 4; k++) sim.buyVehicle(S, 'lok1', ['pass', 'pass', 'post'], k % 2 ? [A.id, B.id] : [B.id, A.id], false);
-  for (let k = 0; k < 14; k++) sim.buyVehicle(S, 'buss1', ['pass'], k % 2 ? [C.id, D.id] : [D.id, C.id], false);
+  for (let k = 0; k < 4; k++) sim.addVehicle(S, 'lok1', ['pass', 'pass', 'post'], k % 2 ? [A.id, B.id] : [B.id, A.id], false);
+  for (let k = 0; k < 14; k++) sim.addVehicle(S, 'buss1', ['pass'], k % 2 ? [C.id, D.id] : [D.id, C.id], false);
   const X = []; S.road.forEach((r, i) => { if (r && S.rail[i]) X.push(i); }); assert.equal(X.length, 2);
   let gate = 0; const trips = new Map();
   day(S, 700, () => {
@@ -69,10 +69,10 @@ test('omlastning: lastbil till tåg med full betalning vid målet', () => {
   assert.ok(sim.build(S, 'road', m.i, x.i).ok && sim.build(S, 'rail', y.i, z.i).ok);
   assert.match(sim.checkRoute(S, 'road', [m.id, x.id], ['timmer']).join(), /Omlasta/);
   assert.deepEqual(sim.checkRoute(S, 'road', [m.id, x.id], ['timmer'], [x.id]), []);
-  for (let k = 0; k < 3; k++) sim.buyVehicle(S, 'last1', ['timmer'], [m.id, x.id], true, [x.id]);
+  for (let k = 0; k < 3; k++) sim.addVehicle(S, 'last1', ['timmer'], [m.id, x.id], true, [x.id]);
   assert.ok(sim.supplyOf(S, y).includes('timmer')); assert.deepEqual(sim.checkRoute(S, 'rail', [y.id, z.id], ['timmer']), []);
   day(S, 250); assert.ok(x.lots[0].n <= 200 && x.lots[0].n > 100, 'lagret fylls men blir inte överfullt'); assert.equal(S.ledger[0].frakt, undefined);
-  sim.buyVehicle(S, 'lok1', Array(4).fill('timmer'), [y.id, z.id], true);
+  sim.addVehicle(S, 'lok1', Array(4).fill('timmer'), [y.id, z.id], true);
   day(S, 400); assert.ok(S.delivered.timmer >= 160); assert.ok((mill.stock.virke || 0) > 50);
   const perTon = (S.ledger[0].frakt + (S.ledger[1]?.frakt || 0)) / S.delivered.timmer, full = CARGO.timmer.cost + sim.manhattan(S, m.i, z.i) * CARGO.timmer.rate;
   assert.ok(perTon > full * 0.3 && perTon <= full * 1.01, `${perTon} av ${full}`);
@@ -107,7 +107,7 @@ test('trafik genom tunnel i kuperad terräng', () => {
     const t = sim.buildTunnel(S, 'rail', i); if (!t.ok) continue;
     const s = [a, b].map(q => sim.placeStation(S, 'rail', q)); if (!s[0].ok || !s[1].ok) continue;
     if (!sim.build(S, 'rail', a, p.a).ok || !sim.build(S, 'rail', p.b, b).ok) continue;
-    const ids = s.map(q => q.station.id); for (let k = 0; k < 2; k++) sim.buyVehicle(S, 'lok1', ['pass', 'pass'], k ? ids : [...ids].reverse(), false); done++;
+    const ids = s.map(q => q.station.id); for (let k = 0; k < 2; k++) sim.addVehicle(S, 'lok1', ['pass', 'pass'], k ? ids : [...ids].reverse(), false); done++;
   }
   assert.ok(done >= 1); let under = 0; const at = new Map();
   day(S, 150, () => { for (const v of S.vehicles) { if (v.trail.at(-1) >= n * n) under++; if (v.state === 'load') at.set(v.id, new Set([...(at.get(v.id) || []), v.cur])); } });

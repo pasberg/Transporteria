@@ -26,7 +26,7 @@ test('åar rinner från inlandet till hav eller sjö', () => {
 test('stopp kan läggas till och tas bort utan att fordonet tappar sin resa', () => {
   const S = createWorld({ seed: 'x', size: 64 }), n = 64; for (const k of ['road', 'rail', 'own', 'occ']) S[k].fill(0); S.terrain.fill(1); S.hgt = new Uint8Array(S.hgt.length); S.towns = []; S.industries = []; S.cars = []; S.lights = []; S.money = 1e8;
   const st = [10, 20, 30, 40].map(x => sim.placeStation(S, 'road', 20 * n + x).station); sim.build(S, 'road', st[0].i, st[3].i); const [A, B, C, D] = st.map(s => s.id);
-  const v = sim.buyVehicle(S, 'buss1', ['pass'], [A, C, D], false).vehicle, goal = () => v.orders[v.cur];
+  const v = sim.addVehicle(S, 'buss1', ['pass'], [A, C, D], false).vehicle, goal = () => v.orders[v.cur];
   while (!(v.state === 'move' && goal() === C && v.trail.at(-1) % n > 13)) sim.tick(S);
   const pos = v.trail.at(-1), path = v.path; sim.setOrders(S, v, [A, B, C, D]); assert.equal(goal(), C); assert.equal(v.trail.at(-1), pos); assert.equal(v.path, path, 'samma färd fortsätter');
   sim.setOrders(S, v, [A, B, D]); assert.equal(goal(), D, 'borttaget mål: nästa stopp'); const seen = []; let was = v.state; run(S, 110, () => { if (v.state === 'load' && was === 'move') seen.push(goal()); was = v.state; });

@@ -107,11 +107,11 @@ function mainland(S) { // största sammanhängande landmassan
 export function createWorld({ seed = 'transporteria', size = 128, money = 400000, firm } = {}) {
   const N = size * size;
   const S = {
-    v: 1, ver: 4, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
+    v: 1, ver: 5, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
     own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
     portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
-    towns: [], industries: [], stations: [], vehicles: [], cars: [], lights: [], nextId: 1,
+    towns: [], industries: [], stations: [], depots: [], vehicles: [], cars: [], lights: [], nextId: 1,
     ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [], firm: cleanFirm(firm),
   };
   const h = fbm(S, size, 5, 5), f = fbm(S, size, 9, 4);

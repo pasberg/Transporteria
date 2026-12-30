@@ -37,7 +37,7 @@ test('godspriser: dyrare gods ger mer betalt, förädlat kostar i proportion til
 test('gods köps vid lastning och betalas tillbaka med frakt vid leverans', () => {
   const S = blank(), mine = put(S, 'oljekalla', 10, 10); put(S, 'raffinaderi', 40, 10); mine.stock.olja = STOCK_MAX;
   const [a, b] = [10, 40].map(x => sim.placeStation(S, 'road', 13 * 64 + x).station); assert.ok(sim.build(S, 'road', a.i, b.i).ok);
-  const v = sim.buyVehicle(S, 'last1', ['olja'], [a.id, b.id], true).vehicle, L = S.ledger[0];
+  const v = sim.addVehicle(S, 'last1', ['olja'], [a.id, b.id], true).vehicle, L = S.ledger[0];
   days(S, 5); assert.equal(v.state, 'move'); assert.ok(Math.abs(L.inkop + 16 * CARGO.olja.cost) < 0.01); assert.equal(L.frakt, undefined); assert.ok(v.year < -16 * CARGO.olja.cost);
   days(S, 20); assert.equal(S.delivered.olja, 16); assert.equal(L.frakt, Math.round(16 * (CARGO.olja.cost + 30 * CARGO.olja.rate)));
   assert.equal(sim.payment(S, 'olja', 10, a.i, a.i, 0), 10 * CARGO.olja.cost, 'utan sträcka finns ingen vinst');

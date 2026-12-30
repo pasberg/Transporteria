@@ -316,6 +316,18 @@ function stationS(kind, m, lvl, main) {
       if (lvl === 3) S(0.86, 0.4, 0.97, 0.6, h, h + 3, '#6f9a4e', '#7fae58');
     }) : null };
 }
+/** Servicecenter: en hall som vägen eller spåret går rakt igenom, med portar i båda ändar. */
+function depotS(kind, ns) {
+  const rail = kind === 'rail', h = rail ? 19 : 16, col = rail ? '#a4573f' : '#d9d3c4', S = (a, b, c, d, z0, z1, k, top) => (ns ? box(g0, a, b, c, d, z0, z1, k, top) : box(g0, b, a, d, c, z0, z1, k, top)); let g0;
+  return { ground: sprite(72, 46, 36, 4, g => flat(g, 0.02, 0.02, 0.98, 0.98, '#a9a59b')),
+    top: sprite(72, 100, 36, 62, g => {
+      g0 = g; S(0.05, 0.07, 0.95, 0.93, 0, h, col); const P = (a, b, z) => (ns ? iso(a, b, z) : iso(b, a, z)), quad = (a, c, b, z0, z1, k) => poly(g, [P(a, b, z0), P(c, b, z0), P(c, b, z1), P(a, b, z1)], k), side = (b, d, z0, z1, k) => poly(g, [P(0.95, b, z0), P(0.95, d, z0), P(0.95, d, z1), P(0.95, b, z1)], k);
+      quad(0.24, 0.76, 0.932, 0, h - 5, '#e9e4d6'); quad(0.28, 0.72, 0.934, 0, h - 6.5, '#26292c'); // porten
+      for (const b of [0.16, 0.4, 0.64]) { side(b, b + 0.17, 5, h - 4, '#f1ecdf'); side(b + 0.02, b + 0.15, 6, h - 5, '#5f7f8f'); }
+      S(0.02, 0.04, 0.98, 0.96, h, h + 3, THEME); S(0.3, 0.16, 0.7, 0.84, h + 3, h + 7, '#c9dde2', '#dcebee'); // tak i företagets färg med lanternin
+      if (rail) { S(0.1, 0.12, 0.2, 0.22, h + 3, h + 15, '#7d4433'); } else { S(0.08, 0.72, 0.13, 0.9, h + 3, h + 13, '#f0c93a'); }
+    }) };
+}
 function busStop(g, lvl) { // hörnen är fria oavsett hur vägen går
   const pole = (u, v) => { const [x, y] = iso(u, v); g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); g.fillStyle = '#2b2620'; g.fillRect(x - 1.8, y - 21.6, 3.6, 1.3); };
   const shelter = (u, v) => { box(g, u, v, u + 0.24, v + 0.24, 0, 1.5, '#d6d0c0'); box(g, u + 0.02, v + 0.02, u + 0.06, v + 0.22, 1.5, 13, '#8fb4c4'); box(g, u + 0.08, v + 0.06, u + 0.13, v + 0.2, 1.5, 4.5, '#7a5836'); box(g, u + 0.2, v + 0.2, u + 0.22, v + 0.22, 1.5, 13, '#e8e4d8'); box(g, u - 0.01, v - 0.01, u + 0.25, v + 0.25, 13, 15, THEME); };
@@ -464,15 +476,16 @@ export function makeSprites() {
 }
 /** Allt som har företagets färg, på egna ark så att det kan bytas ut mitt i spelet: hållplatser, stationer och egna fabriker. */
 export async function themed(color) {
-  const first = pages.length, stS = memo(stationS), ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
+  const first = pages.length, stS = memo(stationS), dep = {}, ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
   for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); stS('rail', m, l, true); stS('rail', m, l, false); }
+  for (const k of ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
   for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
     SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); SPAN = 2;
     ind[w][q] = Object.fromEntries(['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik'].map(t => [t, sprite(160, 150, 74, 78, g => scene(g, () => IND[t](g)))]));
   }
   SNOW = false; TURN = 0; SPAN = 1; OWN = false; cy = SHEET;
   const mine = pages.slice(first); await Promise.all(mine.map(bake)); for (const p of mine) if (p.full !== p.cv) p.cv.width = p.cv.height = 1;
-  return { stS, ind, pump: pump1, drop() { for (const p of mine) { pages.splice(pages.indexOf(p), 1); if (p.full !== p.cv) { p.full.close(); p.half.close(); } } } };
+  return { stS, dep, ind, pump: pump1, drop() { for (const p of mine) { pages.splice(pages.indexOf(p), 1); if (p.full !== p.cv) { p.full.close(); p.half.close(); } } } };
 }
 function memo(f) { const c = {}; return (...a) => (c[a.join()] ??= f(...a)); }
 

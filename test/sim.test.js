@@ -39,7 +39,7 @@ test('lastbilslinje: betalt, förädling och vinst', () => {
   const ids = connect(S, 'road', wood, mill);
   assert.deepEqual(sim.checkRoute(S, 'road', ids, ['timmer']), []);
   assert.ok(sim.checkRoute(S, 'road', ids, ['kol']).length);
-  for (let i = 0; i < 4; i++) assert.ok(sim.buyVehicle(S, 'last1', ['timmer'], ids, true).ok);
+  for (let i = 0; i < 4; i++) assert.ok(sim.addVehicle(S, 'last1', ['timmer'], ids, true).ok);
   run(S, 365);
   assert.ok(S.delivered.timmer > 100);
   assert.ok(mill.stock.virke > 50);
@@ -53,7 +53,7 @@ test('tåg med blandade vagnar mellan två byar', () => {
   S.money = 2e6;
   const a = S.towns[0], b = nearest(S.towns.slice(1), a);
   const ids = connect(S, 'rail', a, b);
-  assert.ok(sim.buyVehicle(S, 'lok1', ['pass', 'pass', 'post'], ids, false).ok);
+  assert.ok(sim.addVehicle(S, 'lok1', ['pass', 'pass', 'post'], ids, false).ok);
   run(S, 365);
   assert.ok(S.delivered.pass > 50 && S.delivered.post > 10);
   console.log('tåg: intäkt', S.ledger[0].frakt | 0, 'drift', S.ledger[0].drift | 0);
@@ -83,7 +83,7 @@ test('nätet är symmetriskt och spår/väg delar aldrig kant', () => {
 test('spara och ladda fortsätter identiskt, rivning stoppar fordon utan krasch', () => {
   const S = createWorld({ seed: 'spara' });
   const f = byType(S, 'livsmedel')[0], g = nearest(byType(S, 'bondgard'), f), ids = connect(S, 'road', g, f);
-  const v = sim.buyVehicle(S, 'last1', ['sad'], ids, true).vehicle;
+  const v = sim.addVehicle(S, 'last1', ['sad'], ids, true).vehicle;
   run(S, 40);
   const Z = deserialize(serialize(S)); S.events = [];
   run(S, 60); run(Z, 60); S.events = Z.events = [];

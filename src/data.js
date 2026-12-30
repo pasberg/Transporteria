@@ -65,14 +65,18 @@ export const PRICE = {
   link: 150, demolish: 200, signal: 800, slope: 1.4,
   level: 1200, blast: 9000, // per hörn och nivå som flyttas, och per bergruta som sprängs bort
   tunnel: { road: 9000, rail: 20000 }, // per ruta, mot 1 000 och 2 600 på plan mark
+  depot: { road: 25000, rail: 50000 },
   station: { road: 6000, rail: 22000 }, platform: 6000, // per perrongruta utöver den första
   house: { base: 5000, pop: 400 }, // rivning av hus: grundpris och pris per invånare
   upgrade: { road: [15000, 40000], rail: [60000, 150000] }, // till nivå 2 och 3
-  upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, platform: 300, tunnel: 400 }, // per år
+  upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, platform: 300, tunnel: 400, depot: { road: 2000, rail: 4000 } }, // per år
   // Egna fabriker: byggpris, årlig drift som andel av priset och vad man får tillbaka vid försäljning
   industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
   loanStep: 100000, loanMax: 1000000, interest: 0.05,
 };
+// Årlig service: andel av fordonets pris, dagar i verkstaden, hur många dagar i förväg ett tomt fordon får åka, hur länge ett lastat fordon väntar in en tom tur och när det börjar gå på halv fart
+export const SERVICE = { cost: 0.03, days: 2, early: 15, wait: 30, grace: 60 };
+export const DEPOT_POP = 60, DEPOT_ACCEPTS = ['pass', 'varor']; // de som reser till och från ett servicecenter, ungefär som ett flerfamiljshus, och det som kan levereras dit
 export const STOCK_MAX = 500;                     // färdigt gods per industri
 export const TRANSFER_MAX = { road: 200, rail: 400 }; // omlastningsgods per sort och station
 export const TILE_WAGONS = 2, PLATFORM_MAX = 6;     // vagnar per perrongruta, och längsta perrongen i rutor

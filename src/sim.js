@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE } from './data.js';
+import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -18,8 +18,8 @@ export const byId = (list, id) => list.find(o => o.id === id);
 /** Rutorna en station täcker. Hållplatser täcker en, järnvägsstationer lika många som perrongen är lång. */
 export const tilesOf = s => s.tiles || [s.i];
 const INDEX = new WeakMap();
-/** Karta från ruta till station. Räknas om när listan med stationer byts ut eller växer. */
-export function stTiles(S) { let c = INDEX.get(S.stations); if (!c || c.n !== S.stations.length) INDEX.set(S.stations, c = { n: S.stations.length, m: new Map(S.stations.flatMap(s => tilesOf(s).map(i => [i, s]))) }); return c.m; }
+/** Karta från ruta till station eller servicecenter (depot: true). Räknas om när någon av listorna byts ut eller växer. */
+export function stTiles(S) { let c = INDEX.get(S.stations); if (!c || c.n !== S.stations.length || c.d !== S.depots) INDEX.set(S.stations, c = { n: S.stations.length, d: S.depots, m: new Map([...S.stations, ...(S.depots || [])].flatMap(s => tilesOf(s).map(i => [i, s]))) }); return c.m; }
 export const stationAt = (S, i) => stTiles(S).get(i);
 export const wagonsAt = s => tilesOf(s).length * TILE_WAGONS;
 export const industryAt = (S, i) => { const x = i % S.size, y = i / S.size | 0; return S.industries.find(o => o.yard === i || x >= o.x && x < o.x + sizeOfIndustry(o) && y >= o.y && y < o.y + sizeOfIndustry(o)); };
@@ -115,7 +115,7 @@ const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
 /** Billigaste sträckning mellan två rutor. Undviker hus och korsar det andra nätet bara rakt över. */
 export function planBuild(S, kind, a, b, avoid, flips = true) {
   const oth = S[other(kind)], net = S[kind];
-  const blocked = new Set(S.stations.filter(s => s.kind !== kind).flatMap(tilesOf)), slope = shapeOf(S).slope;
+  const blocked = new Set([...S.stations, ...(S.depots || [])].filter(s => s.kind !== kind).flatMap(tilesOf)), slope = shapeOf(S).slope;
   if (S.portal.some((p, i) => p && oth[i])) for (let i = 0; i < oth.length; i++) if (S.portal[i] && oth[i]) blocked.add(i);
   if (avoid) for (const i of avoid) blocked.add(i);
   if (!usable(S, kind, a, blocked) || !usable(S, kind, b, blocked)) return fail('Platsen är upptagen.');
@@ -336,16 +336,19 @@ export function catchment(S, kind, i, lvl = 1, tiles = [i], hub = []) {
   if (houses) { supply.add('pass'); supply.add('post'); }
   if (houses >= 3) TOWN_ACCEPTS.forEach(c => accept.add(c));
   if (shops) SHOP_ACCEPTS.forEach(c => accept.add(c));
-  return { inds: inds.map(o => o.id), towns, pop, houses, shops, shopTown, supply: [...supply], accept: [...accept] };
+  const depots = (S.depots || []).filter(d => near(d.i % S.size, d.i / S.size | 0)).map(d => d.id); // de som arbetar i servicecentret reser, och verkstaden behöver varor
+  if (depots.length) { supply.add('pass'); DEPOT_ACCEPTS.forEach(c => accept.add(c)); }
+  return { inds: inds.map(o => o.id), towns, depots, pop, houses, shops, shopTown, supply: [...supply], accept: [...accept] };
 }
 export function refreshStations(S) {
   const cover = new Map();
   const sz = S.size, area = new Map(S.stations.map(s => [s, within(S, tilesOf(s), radiusOf(s))])), covers = (s, i) => area.get(s)(i % sz, i / sz | 0);
-  for (const s of S.stations) { const hub = hubOf(S, s.kind, tilesOf(s), s); s.hub = hub.map(o => o.id); s.cat = catchment(S, s.kind, s.i, s.lvl, tilesOf(s), hub); s.share = 0; }
+  for (const s of S.stations) { const hub = hubOf(S, s.kind, tilesOf(s), s); s.hub = hub.map(o => o.id); s.cat = catchment(S, s.kind, s.i, s.lvl, tilesOf(s), hub); s.share = s.crew = 0; }
   if (S.stations.length) for (const t of S.towns) for (const h of t.houses) {
     const c = S.stations.filter(s => covers(s, h.i));
     for (const s of c) s.share += HOUSE_POP[h.l] / c.length; // invånarna delas mellan överlappande hållplatser
   }
+  for (const d of S.depots || []) { const c = S.stations.filter(s => covers(s, d.i)); for (const s of c) s.crew += DEPOT_POP / c.length; }
   for (const s of S.stations) s.links = S.stations.filter(o => o !== s && (s.hub.includes(o.id) || Math.abs(o.i % sz - s.i % sz) <= LINK_RADIUS && Math.abs((o.i / sz | 0) - (s.i / sz | 0)) <= LINK_RADIUS)).map(o => o.id);
   refreshDrops(S);
   return cover;
@@ -379,7 +382,7 @@ function dropOff(S, v, s, h) {
 function spotFault(S, kind, i, axis = -1) {
   if (i < 0) return 'Perrongen går utanför kartan.';
   if (S.occ[i]) return 'Platsen är upptagen.';
-  if (stationAt(S, i)) return 'Här finns redan en hållplats.';
+  if (stationAt(S, i)) return stationAt(S, i).depot ? 'Här ligger ett servicecenter.' : 'Här finns redan en hållplats.';
   if (S.terrain[i] === WATER || S.terrain[i] === MOUNTAIN) return 'Hållplatsen måste ligga på plan mark.';
   if (shapeOf(S).slope[i]) return 'Hållplatsen måste ligga på plan mark. Använd Plana mark först.';
   if (S.portal[i]) return 'Här ligger en tunnelmynning.';
@@ -493,7 +496,10 @@ export function demolish(S, i) {
   if (S.occ[i]) return fail(S.occ[i] === 1 ? 'Husen tillhör byn.' : S.occ[i] === 3 ? 'Lagret tillhör industrin.' : industryAt(S, i)?.own ? 'Klicka på fabriken med Titta och välj Sälj.' : 'Industrier kan inte rivas.');
   const st = stationAt(S, i), own = S.road[i] && S.own[i] === 1;
   if (!st && !own && !S.rail[i]) return fail(S.road[i] ? 'Byns gator kan inte rivas.' : 'Det finns inget att riva här.');
-  if (st) {
+  if (st?.depot) {
+    if (S.vehicles.some(v => v.trail[v.trail.length - 1] === i)) return fail('Ett fordon är i servicecentret. Vänta tills det har åkt.');
+    S.depots = S.depots.filter(d => d !== st);
+  } else if (st) {
     S.stations = S.stations.filter(s => s !== st);
     for (const v of S.vehicles) {
       const cur = v.orders[v.cur]; v.orders = v.orders.filter(o => o !== st.id); v.drop = v.drop.filter(o => o !== st.id);
@@ -583,7 +589,7 @@ function makeHolds(m, cargos) {
   }
   return holds;
 }
-// --- Byta vagnar på ett tåg som redan går. Bytet görs vid en station, och betalas då. ---
+// --- Byta vagnar på ett tåg som redan går. Bytet görs och betalas i ett servicecenter. ---
 /** Nya vagnar kostar fullt pris, borttagna ger halva tillbaka. */
 export function refitCost(v, cargos) {
   const left = [...v.cargos]; let add = 0; for (const c of cargos) { const k = left.indexOf(c); if (k < 0) add++; else left.splice(k, 1); }
@@ -598,27 +604,94 @@ export function setWagons(S, v, cargos) {
   if (!cargos.length) return fail('Tåget måste ha minst en vagn.');
   if (cargos.length > wagonLimit(S, v)) return fail(cargos.length > modelOf(v.model).wagons ? `Loket drar högst ${modelOf(v.model).wagons} vagnar.` : shortPlatform(S, v.orders, cargos.length));
   const { add, remove, cost } = refitCost(v, cargos); if (!add && !remove) { delete v.refit; return { ok: true, done: true }; }
+  const no = depotFault(S, 'rail', v.orders); if (no) return fail(no);
   if (cost > S.money) return fail('Du har inte råd.');
-  v.refit = [...cargos]; return { ok: true, done: refit(S, v) };
+  v.refit = [...cargos]; v.svcTry = 0; return { ok: true, done: false };
 }
-/** Gör ett beställt vagnbyte om tåget står vid en station. Gods som inte får plats lämnas där. Returnerar true när bytet är gjort. */
-function refit(S, v) {
-  const at = v.trail[v.trail.length - 1], s = stationAt(S, at), z = v.refit; if (v.state !== 'load' || !s || s.id !== v.orders[v.cur] || (!v.dwell && v.holds.some(h => h.n))) return false;
-  const { add, remove, cost } = refitCost(v, z), drop = msg => { delete v.refit; S.events.push({ type: 'toast', text: `${v.name} kunde inte byta vagnar. ${msg}` }); return false; };
-  if (z.length > wagonLimit(S, v)) return drop(shortPlatform(S, v.orders, z.length)); if (cost > 0 && cost > S.money) return drop('Du har inte råd.');
-  const holds = makeHolds(modelOf(v.model), z), over = v.holds.map(h => ({ h, n: Math.max(0, h.n - (holds.find(q => q.c === h.c)?.cap || 0)) })).filter(o => o.n > 1e-6), queue = o => (o.h.c === 'pass' || o.h.c === 'post') && o.h.src === s.id && !o.h.lot;
-  if (over.some(o => !queue(o) && (s.lots.find(l => l.c === o.h.c)?.n || 0) + o.n > TRANSFER_MAX[s.kind])) return false; // fullt i lagret, försök vid nästa station
+const tooMuch = (v, holds) => v.holds.map(h => ({ h, n: Math.max(0, h.n - (holds.find(q => q.c === h.c)?.cap || 0)) })).filter(o => o.n > 1e-6);
+/** Lämnar det som inte får plats efter ett vagnbyte på stationen. Returnerar false när lagret är fullt. */
+function shed(S, v, s) {
+  const over = tooMuch(v, makeHolds(modelOf(v.model), v.refit)), queue = o => (o.h.c === 'pass' || o.h.c === 'post') && o.h.src === s.id && !o.h.lot;
+  if (over.some(o => !queue(o) && (s.lots.find(l => l.c === o.h.c)?.n || 0) + o.n > TRANSFER_MAX[s.kind])) return false;
   for (const o of over) {
     const h = o.h, paid = h.paid * o.n / h.n, day = h.src === s.id && !h.lot ? S.day : h.day; // det som just lastats har inte varit på väg
     if (queue(o)) s.wait[h.c] += o.n; else { const f = S.flags.transfer; S.flags.transfer = true; dropOff(S, v, s, { ...h, n: o.n, paid, day }); S.flags.transfer = f; h.paid -= paid; }
-    h.n -= o.n;
+    h.n -= o.n; if (h.n < 1e-6) { h.n = 0; h.src = 0; h.paid = 0; }
   }
-  for (const q of holds) { const h = v.holds.find(o => o.c === q.c); if (h?.n) Object.assign(q, h, { cap: q.cap }); }
-  v.holds = holds; v.cargos = [...z]; v.price += WAGON.price * (add - remove); delete v.refit; book(S, 'fordon', -cost); refreshDrops(S);
-  const T = tilesOf(s); if (!alongside(v, stTiles(S))) { if (wagonsAt(s) >= z.length && (at === T[0] || at === T[T.length - 1])) v.trail = at === T[0] ? [...T].reverse() : [...T]; else v.pull = 99; }
   return true;
 }
+/** Byter vagnarna när tåget står i servicecentret. */
+function refit(S, v) {
+  const z = v.refit, { add, remove, cost } = refitCost(v, z), holds = makeHolds(modelOf(v.model), z), drop = msg => { delete v.refit; S.events.push({ type: 'toast', text: `${v.name} kunde inte byta vagnar. ${msg}` }); };
+  if (tooMuch(v, holds).length) return; // beställningen ändrades på vägen hit: lämna godset på en station först
+  if (z.length > wagonLimit(S, v)) return drop(shortPlatform(S, v.orders, z.length)); if (cost > 0 && cost > S.money) return drop('Du har inte råd.');
+  for (const q of holds) { const h = v.holds.find(o => o.c === q.c); if (h?.n) Object.assign(q, h, { cap: q.cap }); }
+  v.holds = holds; v.cargos = [...z]; v.price += WAGON.price * (add - remove); delete v.refit; book(S, 'fordon', -cost); refreshDrops(S);
+  S.events.push({ type: 'toast', good: true, text: `${v.name} har nu ${v.cargos.length} ${v.cargos.length === 1 ? 'vagn' : 'vagnar'}.` });
+}
+
+// --- Servicecenter: här köps fordonen, och hit åker de en gång om året ---
+const KIND = { road: 'vägfordon', rail: 'tåg' };
+export function canDepot(S, kind, i) {
+  const msg = spotFault(S, kind, i); if (msg) return fail(msg.replace('Hållplatsen', 'Servicecentret').replace('Stationen', 'Servicecentret'));
+  if (kind === 'rail' && S.rail[i] && !plain(S, i) && ![1, 2, 4, 8].includes(S.rail[i])) return fail('Servicecentret kan inte ligga i en växel.');
+  const cost = PRICE.depot[kind] + (S[kind][i] ? 0 : Math.round(tileCost(S, kind, i))); return cost > S.money ? { ...fail('Du har inte råd.'), cost } : { ok: true, cost };
+}
+export function placeDepot(S, kind, i) {
+  const c = canDepot(S, kind, i); if (!c.ok) return c;
+  if (!S[kind][i]) { if (kind === 'road') S.own[i] = 1; for (let d = 0; d < 4; d++) { const n = neighbor(S, i, d); if (n >= 0 && S[kind][n] && canLink(S, kind, i, d)) { link(S, kind, i, d); if (kind === 'rail' && S.sig[n] && !plain(S, n)) S.sig[n] = 0; } } }
+  if (kind === 'rail') S.sig[i] = 0; if (S.terrain[i] === 2) S.terrain[i] = GRASS;
+  const n = S.size, t = S.towns.reduce((a, b) => (!a || Math.hypot(b.x - i % n, b.y - (i / n | 0)) < Math.hypot(a.x - i % n, a.y - (i / n | 0)) ? b : a), null), base = `${kind === 'road' ? 'Bilservice' : 'Tågservice'}${t ? ' ' + t.name : ''}`;
+  let name = base; for (let k = 2; S.depots.some(d => d.name === name); k++) name = `${base} ${k}`;
+  const depot = { id: S.nextId++, depot: true, kind, i, name, lvl: 1 }; S.depots = [...S.depots, depot]; book(S, 'bygge', -c.cost);
+  S.netv[kind]++; S.flags.depot = true; refreshStations(S); refreshLights(S); for (const v of S.vehicles) v.svcTry = 0; return { ok: true, depot, cost: c.cost };
+}
+const bothWays = (S, kind, a, b) => (kind === 'road' ? findPath(S, kind, a, b) : findPath(S, kind, b, a) && findPath(S, kind, a, b));
+/** Servicecentret som har väg eller spår till alla stopp, det närmaste första stoppet om det finns flera. */
+export function depotFor(S, kind, orders) {
+  let best = null, len = Infinity; const st = orders.map(id => byId(S.stations, id)).filter(Boolean);
+  for (const d of S.depots) if (d.kind === kind) { const P = st.map(s => bothWays(S, kind, d.i, s.i)); if (P.every(Boolean) && (P[0]?.length ?? 0) < len) { best = d; len = P[0]?.length ?? 0; } }
+  return best;
+}
+/** Vad som hindrar köp och service på en rutt, eller en tom sträng. */
+export function depotFault(S, kind, orders) {
+  if (!S.depots.some(d => d.kind === kind)) return `Bygg ett servicecenter för ${KIND[kind]} först.`;
+  return depotFor(S, kind, orders) ? '' : `Inget servicecenter för ${KIND[kind]} har ${kind === 'road' ? 'väg' : 'spår'} till alla stopp på rutten.${kind === 'rail' && depotFor({ ...S, sig: null }, kind, orders) ? ' Signalerna är i vägen.' : ''}`;
+}
+export const serviceCost = v => Math.round(v.price * SERVICE.cost / 100) * 100;
+export const overdue = (S, v) => S.day - v.svc > SERVICE.grace;
+/** Skickar iväg fordonet från stationen s om det är dags för service eller vagnbyte. Tomma fordon åker direkt, lastade först när det dragit ut på tiden. */
+function sendToDepot(S, v, s) {
+  const late = S.day - v.svc; if ((late < -SERVICE.early && !v.refit) || S.day < (v.svcTry || 0)) return false;
+  const empty = v.holds.every(h => h.n < 1e-6); if (!v.refit && !empty && late < SERVICE.wait) return false;
+  const here = v.trail[v.trail.length - 1]; let to = null, len = Infinity;
+  for (const d of S.depots) if (d.kind === v.kind) { const p = findPath(S, v.kind, here, d.i); if (p && p.length < len && findPath(S, v.kind, d.i, s.i)) { to = d; len = p.length; } }
+  if (!to) { v.svcTry = S.day + 5; if (!v.svcWarn && late >= 0) { v.svcWarn = true; S.events.push({ type: 'toast', text: `${v.name} behöver service men når inget servicecenter.` }); } return false; }
+  if (v.refit && !shed(S, v, s)) { v.svcTry = S.day + 1; if (late < 0 || !empty) return false; }
+  const more = v.holds.some(h => h.n > 1e-6 || (supplyOf(S, s).includes(h.c) && v.orders.some(id => id !== s.id && (v.drop.includes(id) || byId(S.stations, id)?.cat.accept.includes(h.c)))));
+  if (!more) v.cur = (v.cur + 1) % v.orders.length; // inget att hämta här: fortsätt mot nästa stopp efteråt
+  if (v.kind === 'rail') { if (v.pull) v.trail = v.trail.slice(-1); v.pull = 0; v.clr = 0; }
+  Object.assign(v, { svcAt: to.id, state: 'move', dwell: 0, path: null, sp: 0, netv: -1 }); return true;
+}
+/** Avbryter resan till ett servicecenter som är borta eller inte går att nå. */
+function skipDepot(S, v) { v.svcAt = 0; v.svcTry = S.day + 5; v.netv = -1; v.lost = false; if (v.state === 'service') { v.state = 'move'; v.path = null; v.dwell = 0; } }
+function inDepot(S, v, dt) {
+  v.dwell += dt; if (v.kind === 'rail') v.pull = Math.min(99, v.pull + dt * 6);
+  if (v.dwell < SERVICE.days || (v.kind === 'rail' && v.pull < trainLength(v))) return;
+  if (v.svc - S.day < 90) { const kr = serviceCost(v); book(S, 'service', -kr); v.year -= kr; v.svc = Math.max(v.svc + 365, S.day + 300); v.svcWarn = false; } // ett vagnbyte strax före servicen räknas som årets besök
+  if (v.refit) refit(S, v);
+  if (v.kind === 'rail') { v.trail = v.trail.slice(-1); v.pull = 99; v.clr = 0; }
+  Object.assign(v, { svcAt: 0, state: 'move', dwell: 0, path: null, sp: 0, netv: -1 });
+}
+
+/** Köper ett fordon i det servicecenter som når alla stopp. Det börjar sin första resa därifrån. */
 export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
+  if (orders.length < 2) return fail('Välj minst två hållplatser.');
+  const kind = modelOf(modelId).kind, no = depotFault(S, kind, orders); if (no) return fail(no);
+  return addVehicle(S, modelId, cargos, orders, full, drop, depotFor(S, kind, orders));
+}
+/** Skapar fordonet, i servicecentret depot eller annars vid första stoppet. Spelaren köper alltid genom buyVehicle. */
+export function addVehicle(S, modelId, cargos, orders, full, drop = [], depot = null) {
   const m = modelOf(modelId);
   if (yearOf(S) < m.year) return fail('Modellen finns inte ännu.');
   if (orders.length < 2) return fail('Välj minst två hållplatser.');
@@ -630,8 +703,8 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   const s = byId(S.stations, orders[0]);
   const v = {
     id: S.nextId++, model: modelId, kind: m.kind, name: freeName(S, m.name),
-    cargos: [...cargos], holds, orders: [...orders], drop: [...drop], jam: 0, held: '', cur: 0, full: !!full, state: 'load', arr: S.day, dwell: 0,
-    trail: [...tilesOf(s)], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
+    cargos: [...cargos], holds, orders: [...orders], drop: [...drop], jam: 0, held: '', cur: 0, full: !!full, state: depot ? 'move' : 'load', arr: S.day, dwell: 0, svc: S.day + 365, svcAt: 0,
+    trail: depot ? [depot.i] : [...tilesOf(s)], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
   };
   S.vehicles.push(v); refreshDrops(S); book(S, 'fordon', -price); S.flags.vehicle = true;
   return { ok: true, vehicle: v };
@@ -701,7 +774,8 @@ function unload(S, v, s) {
     const n = Math.round(h.n), kr = payment(S, h.c, n, h.from, s.i, S.day - h.day);
     const ind = s.cat.inds.map(id => byId(S.industries, id)).filter(o => INDUSTRY[o.type].recipe?.in[h.c]).sort((a, b) => (h.c === 'bransle' ? (a.input.bransle || 0) - (b.input.bransle || 0) : 0))[0];
     if (ind) ind.input[h.c] = (ind.input[h.c] || 0) + n;
-    else if (s.cat.towns.length) { const t = byId(S.towns, SHOP_ACCEPTS.includes(h.c) ? s.cat.shopTown : s.cat.towns[0].id); t.recv[h.c] = S.day; }
+    else if (s.cat.towns.length) { const t = byId(S.towns, SHOP_ACCEPTS.includes(h.c) ? s.cat.shopTown : s.cat.towns[0].id); if (t) t.recv[h.c] = S.day; }
+    if (DEPOT_ACCEPTS.includes(h.c)) for (const id of s.cat.depots) (byId(S.depots, id).recv ??= {})[h.c] = S.day;
     S.delivered[h.c] = (S.delivered[h.c] || 0) + n;
     if (!S.flags['d_' + h.c]) { S.flags['d_' + h.c] = true; S.events.push({ type: 'toast', good: true, text: `Första leveransen av ${CARGO[h.c].name.toLowerCase()} till ${s.name}!` }); }
     h.n = 0; h.src = 0; sum += kr; v.year += kr - h.paid; h.paid = 0;
@@ -761,7 +835,12 @@ export function upgradeSave(S) {
       while (wagonsAt(s) < need) { const p = planExtend(S, s); if (!p.ok) break; setTiles(S, s, p.tiles); }
     }
   }
-  const renamed = (S.ver || 1) < 4; S.ver = 4;
+  const renamed = (S.ver || 1) < 4; S.depots ??= [];
+  if ((S.ver || 1) < 5) { // fordon från tiden före servicecentren får minst ett halvår på sig, utspritt så att inte alla åker samtidigt
+    S.vehicles.forEach((v, k) => { v.svc ??= S.day + 180 + k * 53 % 185; v.svcAt ??= 0; });
+    if (S.vehicles.length && !S.depots.length) S.events.push({ type: 'toast', text: 'Nytt: fordon köps i ett servicecenter och måste dit på service varje år. Bygg ett för väg och ett för järnväg inom ett halvår.' });
+  }
+  S.ver = 5;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
   S.cars ??= [];
   if (!S.lights) { S.lights = []; refreshLights(S); }
@@ -776,7 +855,7 @@ const TMP = new WeakMap();
 /** Trafikläget just nu, räknas om varje tidssteg: körfält, fällda bommar och bilar på spåret. */
 export function traffic(S) { let t = TMP.get(S); if (!t) { t = { lanes: new Map(), gates: new Set(), on: new Set() }; TMP.set(S, t); } return t; }
 const lane = (a, b) => a * 262144 + b;
-const active = v => v.path && v.path.length && v.state !== 'load' && !v.lost && !v.stopped;
+const active = v => v.path && v.path.length && v.state !== 'load' && v.state !== 'service' && !v.lost && !v.stopped;
 function scan(S) {
   const T = traffic(S), N = sizeOf(S); T.lanes.clear(); T.gates.clear(); T.on.clear();
   const add = v => {
@@ -863,12 +942,14 @@ function stepCar(S, c, dt) {
 function stepVehicle(S, v, dt) {
   if (v.stopped || v.orders.length < 2) return;
   const rail = v.kind === 'rail', len = rail ? trainLength(v) : 0;
-  const s = byId(S.stations, v.orders[v.cur]);
+  if (v.svcAt && !byId(S.depots, v.svcAt)) skipDepot(S, v);
+  const s = byId(v.svcAt ? S.depots : S.stations, v.svcAt || v.orders[v.cur]);
+  if (v.state === 'service') return inDepot(S, v, dt);
   if (v.state === 'load') {
     if (v.dwell === 0) unload(S, v, s);
     v.dwell += dt;
-    if (v.refit && refit(S, v)) S.events.push({ type: 'toast', good: true, text: `${v.name} har nu ${v.cargos.length} ${v.cargos.length === 1 ? 'vagn' : 'vagnar'}.` });
     const hide = rail ? tuck(S, v, s) : 0; if (v.pull < hide) v.pull = Math.min(99, v.pull + dt * 6); // vagnar som inte får plats rullar in på ett sidospår
+    if ((!rail || v.pull >= hide) && sendToDepot(S, v, s)) return;
     if (load(S, v, s, dt) && v.pull >= hide) {
       if (rail) { if (v.pull) v.trail = v.trail.slice(-1); v.pull = 0; v.clr = 0; }
       for (const h of v.holds) if (h.src === s.id) { h.n = Math.floor(h.n + 1e-6); if (!h.lot) h.day = S.day; if (!h.n) { h.src = 0; h.paid = 0; } }
@@ -876,7 +957,7 @@ function stepVehicle(S, v, dt) {
     }
     return;
   }
-  const here0 = v.trail[v.trail.length - 1], max = modelOf(v.model).kmh / 30 * (rail ? 1 : SEASON[seasonOf(S)].road) * (v.path?.length ? slopeSpeed(S, here0, v.path[0], rail ? 0.45 : 0.3) * onDiag(S, v.kind, here0, v.path[0]) : 1);
+  const here0 = v.trail[v.trail.length - 1], max = modelOf(v.model).kmh / 30 * (rail ? 1 : SEASON[seasonOf(S)].road) * (v.path?.length ? slopeSpeed(S, here0, v.path[0], rail ? 0.45 : 0.3) * onDiag(S, v.kind, here0, v.path[0]) : 1) * (!v.svcAt && overdue(S, v) ? 0.5 : 1);
   v.sp = Math.min(max, v.sp + max * dt * 1.2);
   let move = v.sp * dt;
   while (move > 0) {
@@ -885,7 +966,7 @@ function stepVehicle(S, v, dt) {
       if (rail && v.clr && v.netv !== S.netv.rail && v.netv !== -1 && !intact(S, v)) v.clr = 0;
       if (v.netv !== S.netv[v.kind] && !(rail && v.clr)) {
         const from = rail && v.trail.length > 1 && !stationAt(S, here) ? v.trail[v.trail.length - 2] : -1; // vänd inte ute på linjen i onödan
-        v.path = pathTo(S, v, here, s, from) || (from >= 0 ? pathTo(S, v, here, s) : null); v.netv = S.netv[v.kind]; const l = !v.path; if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
+        v.path = pathTo(S, v, here, s, from) || (from >= 0 ? pathTo(S, v, here, s) : null); v.netv = S.netv[v.kind]; const l = !v.path; if (l && v.svcAt) return skipDepot(S, v); if (l && !v.lost) S.events.push({ type: 'toast', text: `${v.name} hittar inte till ${s.name}.` }); v.lost = l; }
       if (v.lost) return;
       if (rail && v.path.length && !v.clr) changeEnds(S, v);
       if (rail && v.path.length && !v.clr) {
@@ -903,7 +984,7 @@ function stepVehicle(S, v, dt) {
         if (S.road[v.path[0]]) return; // låt bommarna fällas först
       }
       if (rail && v.path.length && S.road[v.path[0]] && traffic(S).on.has(v.path[0])) { v.sp = 0; return; } // en bil står på spåret
-      if (!v.path.length) { v.state = 'load'; if (rail) v.pull = 0;  v.arr = S.day; v.dwell = 0; v.sp = 0; return; }
+      if (!v.path.length) { v.state = v.svcAt ? 'service' : 'load'; if (rail) v.pull = 0;  v.arr = S.day; v.dwell = 0; v.sp = 0; return; }
     }
     if (!rail && v.p === 0) enter(S, v);
     const [room, by] = rail ? [9, ''] : headroom(S, v), s2 = Math.min(move, 1 - v.p, room);
@@ -1075,7 +1156,7 @@ function daily(S) {
     }
   }
   for (const s of S.stations) for (const l of s.lots) l.day++; // väntan i omlastningslagret räknas inte som transporttid
-  for (const s of S.stations) if (s.share) for (const [c, f] of [['pass', TRIPS.pass], ['post', TRIPS.post]]) s.wait[c] = Math.min(20 + s.share * f * TRIPS.days, s.wait[c] + s.share * f * SEASON[seasonOf(S)].trips[c]);
+  for (const s of S.stations) for (const [c, f, n] of [['pass', TRIPS.pass, s.share + s.crew], ['post', TRIPS.post, s.share]]) if (n) s.wait[c] = Math.min(20 + n * f * TRIPS.days, s.wait[c] + n * f * SEASON[seasonOf(S)].trips[c]);
   for (const t of S.towns) { t.g += growthRate(S, t); while (t.g >= 1) { t.g--; growTown(S, t); } }
   let run = 0;
   for (const v of S.vehicles) { const r = (modelOf(v.model).run + (v.kind === 'rail' ? v.cargos.length * WAGON.run : 0)) / 365; v.year -= r; run += r; }
@@ -1088,7 +1169,7 @@ function monthly(S, newYear) {
   for (let i = 0; i < S.road.length; i++) { if (S.road[i] && S.own[i] === 1) road++; if (S.rail[i]) rail++; }
   const U = PRICE.upkeep;
   let tun = 0; for (const t of S.tun) if (t) tun++;
-  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail) * (s.lvl || 1) + U.platform * (tilesOf(s).length - 1), 0)) / 12;
+  const up = (tun * U.tunnel + road * U.road + rail * U.rail + S.stations.reduce((a, s) => a + (s.kind === 'road' ? U.stationRoad : U.stationRail) * (s.lvl || 1) + U.platform * (tilesOf(s).length - 1), 0) + S.depots.reduce((a, d) => a + U.depot[d.kind], 0)) / 12;
   if (up) book(S, 'underhall', -up);
   const own = S.industries.reduce((a, o) => a + (o.own ? PRICE.industry[o.type] : 0), 0) * PRICE.industryRun / 12; if (own) book(S, 'drift', -own);
   if (S.loan) book(S, 'ranta', -S.loan * PRICE.interest / 12);

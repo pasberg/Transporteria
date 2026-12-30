@@ -25,7 +25,7 @@ export function mix(S, view, running = true) {
   for (const t of S.towns) for (const h of t.houses) hear('trafik', view.at(h.i % S.size + 0.5, (h.i / S.size | 0) + 0.5), 0.012 * h.l);
   for (const c of S.cars) if (c.sp > 0) hear('trafik', view.pose(c), 0.14);
   for (const v of S.vehicles) {
-    if (v.stopped || v.orders.length < 2) continue; const p = view.pose(v), m = modelOf(v.model), q = clamp(v.sp / (m.kmh / 30));
+    if (v.stopped || v.state === 'service' || v.orders.length < 2) continue; const p = view.pose(v), m = modelOf(v.model), q = clamp(v.sp / (m.kmh / 30));
     if (v.kind === 'road') hear(m.cargo.includes('pass') || m.cargo.includes('post') ? 'buss' : 'last', p, 0.3 + 0.45 * q, 0.75 + 0.45 * q);
     else {
       if (v.model === 'lok1') { hear('anga', p, 0.3 * (1 - q)); hear('anglok', p, q > 0.03 ? 0.35 + 0.65 * q : 0, 0.45 + 0.75 * q); } else hear('diesel', p, 0.4 + 0.5 * q, 0.75 + 0.4 * q);

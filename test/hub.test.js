@@ -27,15 +27,15 @@ test('navet delar på resande, gods och mottagning', () => {
   assert.ok(Math.abs(r.share + b.share - sim.catchment(S, 'rail', r.i, 1, r.tiles, [b]).pop) < 1e-6, 'varje invånare räknas en gång');
   // bussen hämtar även dem som väntar på tågstationen
   town(S, 60, 46); const far = P(S, 'road', 60, 44); assert.ok(sim.build(S, 'road', b.i, far.i).ok); r.share = b.share = 0; r.wait.pass = 30; b.wait.pass = 0;
-  const v = sim.buyVehicle(S, 'buss1', ['pass'], [b.id, far.id], false).vehicle; let max = 0; for (let k = 0; k < 400; k++) { r.share = b.share = 0; sim.tick(S); max = Math.max(max, v.holds[0].n); } assert.ok(max >= 29, String(max)); assert.ok(r.wait.pass < 1);
+  const v = sim.addVehicle(S, 'buss1', ['pass'], [b.id, far.id], false).vehicle; let max = 0; for (let k = 0; k < 400; k++) { r.share = b.share = 0; sim.tick(S); max = Math.max(max, v.holds[0].n); } assert.ok(max >= 29, String(max)); assert.ok(r.wait.pass < 1);
   // lastbilen lämnar timmer vid hållplatsen till sågverket som bara stationen når
-  assert.ok(!alone.inds.includes(mill.id)); ind(S, 'skogsbruk', 62, 40).stock.timmer = 200; sim.refreshStations(S); const l = sim.buyVehicle(S, 'last1', ['timmer'], [far.id, b.id], true).vehicle;
+  assert.ok(!alone.inds.includes(mill.id)); ind(S, 'skogsbruk', 62, 40).stock.timmer = 200; sim.refreshStations(S); const l = sim.addVehicle(S, 'last1', ['timmer'], [far.id, b.id], true).vehicle;
   run(S, 90); assert.ok(l.year > 0 && S.delivered.timmer >= 16 && mill.made + mill.last.made + (mill.input.timmer || 0) + (mill.stock.virke || 0) > 0);
 });
 
 test('omlastat och eget gods hämtas av samma fordon, till rätt pris', () => {
   const S = flat(); ind(S, 'skogsbruk', 24, 35); ind(S, 'sagverk', 80, 41); const r = P(S, 'rail', 20, 40), b = P(S, 'road', 20, 41), z = P(S, 'rail', 78, 40); assert.ok(sim.build(S, 'rail', r.i, z.i).ok);
-  b.lots.push({ c: 'timmer', n: 30, from: at(5, 41), day: S.day, paid: 0 }); const v = sim.buyVehicle(S, 'lok1', Array(4).fill('timmer'), [r.id, z.id], true).vehicle, h = v.holds[0];
+  b.lots.push({ c: 'timmer', n: 30, from: at(5, 41), day: S.day, paid: 0 }); const v = sim.addVehicle(S, 'lok1', Array(4).fill('timmer'), [r.id, z.id], true).vehicle, h = v.holds[0];
   let left = null; while (S.day < 200 && v.state === 'load') { sim.tick(S); S.events = []; left = { n: h.n, x: h.from % N }; }
   assert.equal(left.n, h.cap); assert.ok(b.lots[0].n < 1e-6, 'det omlastade godset blir inte stående'); assert.ok(left.x < 20 && left.x > 5, `ursprunget vägs ihop: ${left.x}`);
   run(S, 150); assert.ok(S.delivered.timmer >= h.cap);

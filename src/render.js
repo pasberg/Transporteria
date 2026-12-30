@@ -20,7 +20,7 @@ export class Renderer {
   /** Byter företagets färg. Fordonen byter direkt, byggnaderna när deras bilder är klara. */
   async theme(color) {
     if (this.color === color) return; this.color = color; const T = await themed(color); if (this.color !== color) return T.drop(); // en nyare färg hann väljas
-    this.skin?.drop(); this.skin = T; this.P.stS = T.stS;
+    this.skin?.drop(); this.skin = T; this.P.stS = T.stS; if (this.bits_) for (const b of this.bits_.values()) b.dirty = true;
   }
   resize() { const r = this.cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); this.dpr = d; this.w = r.width; this.h = r.height; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d); }
   // --- Vridning. Världen ändras aldrig, bara hur den ritas. rot är antalet kvarts varv medurs. ---
@@ -118,7 +118,7 @@ export class Renderer {
     const r = this.rot, [o0, pa, pb] = [[0, 1, n], [(n - 1) * n, -n, 1], [n * n - 1, -1, -n], [n - 1, n, -1]][r]; // vyns ruta (a, b) är världens ruta o0 + a * pa + b * pb
     const each = f => { for (let d = d0; d <= d1; d++) { const a = Math.max(0, d - n + 1, Math.ceil((x0 / TW + d) / 2)), b = Math.min(n - 1, d, Math.floor((x1 / TW + d) / 2)); for (let q = a; q <= b; q++) { const i = o0 + q * pa + (d - q) * pb; f(i % n, i / n | 0, i, (2 * q - d) * TW, d * TH - base[i] * LV, d); } if (f.end) f.end(d); } };
     this.sea = seasonOf(S); this.seaT = Math.min(256, seasonAge(S) / 12 * 256);
-    const st = stTiles(S), glass = this.glass ? 0.32 : 1, stOf = (s, i) => P.stS(s.kind, this.stMask(S, s, i), s.lvl, i === s.i);
+    const st = stTiles(S), glass = this.glass ? 0.32 : 1, stOf = (s, i) => this.art(S, s, i);
     const glint = [], K = this.keysOf(S); this.st = st;
     each((x, y, i, sx, sy) => { const k = this.key(S, i); if (K[i] !== k) { K[i] = k; this.touch(i); } if (!(k & 7) && S.shade[i] < 70) glint.push(sx + (S.shade[i] % 9 - 4) * 3, sy + 9 + S.shade[i] % 13, S.shade[i]); });
     this.chunks(S, g, z, [c.x - hw, c.y - hh, c.x + hw, c.y + hh]); useSheet(z);
@@ -134,7 +134,7 @@ export class Renderer {
     const all = [...S.vehicles, ...S.cars], T = traffic(S), lights = new Set(this.cam.z > 0.55 ? S.lights : []);
     this.arm ??= new Map(); for (const [i, t] of this.arm) if (!T.gates.has(i)) t <= 0 ? this.arm.delete(i) : this.arm.set(i, t - dt * 2.5); for (const i of T.gates) this.arm.set(i, Math.min(1, (this.arm.get(i) || 0) + dt * 2.5));
     const near = v => { const i = v.trail[v.trail.length - 1] % (n * n), [a, q] = this.view(i % n + 0.5, (i / n | 0) + 0.5), X = (a - q) * TW, Y = (a + q) * TH; return Math.abs(X - c.x) < hw + 260 && Y > c.y - hh - 160 && Y < c.y + hh + 260; }; this.fine = z > 1.1; this.far = z <= 0.65;
-    for (const v of all) if (near(v)) for (const p of this.parts(S, v)) addB(Math.floor(p.pose.u) + Math.floor(p.pose.v), { k: p.pose.u + p.pose.v, p });
+    for (const v of all) if (near(v)) for (const p of this.parts(S, v)) if (!this.indoors(S, p.pose)) addB(Math.floor(p.pose.u) + Math.floor(p.pose.v), { k: p.pose.u + p.pose.v, p });
     const house = this.houses(S), ind = new Map(S.industries.flatMap(o => { const e = sizeOfIndustry(o) - 1; return [[(o.y + (r === 0 || r === 3 ? e : 0)) * n + o.x + (r < 2 ? e : 0), o], [o.yard, o]]; })); // den främsta rutan i vyn
     const fronts = new Map(); for (const s of S.stations) if (s.kind === 'rail') for (const i of tilesOf(s)) { const [a, q] = this.view(i % n + 0.5, (i / n | 0) + 0.5), d = Math.floor(a) + Math.floor(q); fronts.has(d) ? fronts.get(d).push([i, s]) : fronts.set(d, [[i, s]]); }
     const baked = z <= 0.65; // långt ut ligger även skog och berg i kartbitarna
@@ -174,6 +174,9 @@ export class Renderer {
   }
   /** Formen på en stationsruta i vyn. Perronger på flera rutor följer sin egen riktning, även där ett spår ansluter från sidan. */
   stMask(S, s, i) { const T = tilesOf(s); return rotl(T.length > 1 ? (T[1] - T[0] === 1 ? 10 : 5) : S[s.kind][i], this.rot); }
+  art(S, s, i) { const m = this.stMask(S, s, i); return s.depot ? this.skin.dep[s.kind][m & 5 && !(m & 10) ? 1 : 0] : this.P.stS(s.kind, m, s.lvl, i === s.i); }
+  /** Är platsen i vyn inne i ett servicecenter? Då syns inte det som är där. */
+  indoors(S, p) { if (!S.depots?.length) return false; const [a, b] = this.unview(p.u, p.v); return !!this.st.get(Math.floor(b) * S.size + Math.floor(a))?.depot; }
   /** Årstiden kommer fläckvis, ruta för ruta, under de första tolv dagarna. */
   seaOf(S, i) { return S.shade[i] < this.seaT ? this.sea : (this.sea + 3) & 3; }
   bits(S, kind, i) { const e = BEND[S[kind][i]]; if (!e) return 0; const b = diagBits(S, kind, i), r = this.rot; return (e[0] + r) % 4 < (e[1] + r) % 4 ? b : (b & 1) << 1 | b >> 1; }
@@ -234,7 +237,7 @@ export class Renderer {
       if (!(K[i] & BUILT)) { if (t === BOG || t === ROCK) put(g, (t === BOG ? P.bog : P.rock)[this.seaOf(S, i) ? 0 : 1][(S.shade[i] & 3) + (this.rim(S, i) ? 4 : 0)], sx, sy - (slope[i] ? LV / 2 : 0));
         else if (q.res < 1) { const h = S.shade[i], se = this.seaOf(S, i); if (t === MOUNTAIN) put(g, P.mount[se ? 0 : 1][this.peak(S, i)], sx, sy); else if (t === FOREST || (t === 1 && h > 246)) put(g, P.forest[se][t === FOREST && this.rim(S, i) ? 8 + (h & 3) : h & 7], sx, sy - (slope[i] ? LV / 2 : 0)); }
         continue; }
-      const s = this.st.get(i); if (s) put(g, P.stS(s.kind, this.stMask(S, s, i), s.lvl, i === s.i).ground, sx, sy);
+      const s = this.st.get(i); if (s) put(g, this.art(S, s, i).ground, sx, sy);
       if (S.portal[i]) { this.portalRoad(S, i, x, y, g); continue; }
       if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i)), sx, sy);
       if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
@@ -358,9 +361,10 @@ export class Renderer {
     if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? this.color : 'rgba(250,245,230,.93)', o.own ? inkOf(this.color) : '#3a342b', 11); }
     const marks = ui.marks || [];
     for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y, up] = spot(s), k = marks.indexOf(s.id); sign(x, y - up * 19, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
+    for (const d of S.depots) if ((L && z > 0.8) || ui.pickKind === d.kind || (ui.sel?.type === 'depot' && ui.sel.id === d.id)) { const [x, y] = this.toScreen(d.i % S.size + 0.5, (d.i / S.size | 0) + 0.5, 40); sign(x, y, d.name, this.color, inkOf(this.color), 11); }
     if (L && z > 0.5) { // fordonsskyltar följer med. Står flera på samma ställe staplas de
       const put = []; for (const v of S.vehicles) {
-        const p = this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
+        const p = v.state === 'service' ? null : this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
         const n = v.holds.reduce((a, h) => a + h.n, 0), cap = v.holds.reduce((a, h) => a + h.cap, 0), load = `${kr(n)}/${kr(cap)}`, w = (v.name.length * 5.4 + load.length * 5 + 22) / 2; let y = y0 - 7, k = 0;
         while (k < 6) { const c = put.find(q => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 17); if (!c) break; y = c[1] - 17.5; k++; } // väj uppåt för skyltar som redan står där
         if (k > 5) continue; put.push([x, y, w]); sign(x, y, v.name, '#2f3a40', '#ffe9a6', 10, load);
