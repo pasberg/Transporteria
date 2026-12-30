@@ -78,7 +78,7 @@ export const PRICE = {
 };
 // Årlig service: andel av fordonets pris, dagar i verkstaden, hur många dagar i förväg ett tomt fordon får åka, hur länge ett lastat fordon väntar in en tom tur och när det börjar gå på halv fart
 export const SERVICE = { cost: 0.03, days: 2, early: 15, wait: 30, grace: 60 };
-export const DEPOT_POP = 60, DEPOT_ACCEPTS = ['pass', 'varor']; // de som reser till och från ett servicecenter, ungefär som ett flerfamiljshus, och det som kan levereras dit
+export const DEPOT_POP = 60, DEPOT_ACCEPTS = ['pass', 'varor']; // de som reser till och från en depå, ungefär som ett flerfamiljshus, och det som kan levereras dit
 export const STOCK_MAX = 500;                     // färdigt gods per industri
 export const TRANSFER_MAX = { road: 200, rail: 400 }; // omlastningsgods per sort och station
 export const TILE_WAGONS = 2, PLATFORM_MAX = 6;     // vagnar per perrongruta, och längsta perrongen i rutor

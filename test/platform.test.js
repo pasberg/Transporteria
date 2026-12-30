@@ -26,11 +26,11 @@ test('perrongens längd avgör pris, yta och antal vagnar', () => {
 });
 
 test('perrongen följer spåret, ansluts i ändarna och rivs hel', () => {
-  const S = flat(); assert.ok(sim.build(S, 'rail', at(20, 10), at(20, 30)).ok);
+  const S = flat(); sim.placeStation(S, 'rail', at(20, 10)); assert.ok(sim.build(S, 'rail', at(20, 10), at(20, 30)).ok);
   const r = sim.placeStation(S, 'rail', at(20, 20), { len: 4, dir: 1 }); assert.ok(r.ok, r.msg); assert.ok(r.station.tiles.every(i => i % 96 === 20));
   const mid = r.station.tiles[1]; assert.ok(!sim.canLink(S, 'rail', mid, 1)); const b = sim.build(S, 'rail', mid, at(40, 20)); assert.ok(b.ok); assert.equal(S.rail[mid], 5);
   assert.ok(sim.findPath(S, 'rail', mid, at(40, 20)));
-  const Z = deserialize(serialize(S)); assert.deepEqual(Z.stations[0].tiles, r.station.tiles);
+  const Z = deserialize(serialize(S)); assert.deepEqual(Z.stations[1].tiles, r.station.tiles);
   assert.ok(sim.demolish(S, r.station.tiles[3]).ok); for (const i of r.station.tiles) { assert.equal(S.rail[i], 0); assert.equal(sim.stationAt(S, i), undefined); }
 });
 

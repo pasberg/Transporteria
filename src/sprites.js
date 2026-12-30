@@ -316,7 +316,7 @@ function stationS(kind, m, lvl, main) {
       if (lvl === 3) S(0.86, 0.4, 0.97, 0.6, h, h + 3, '#6f9a4e', '#7fae58');
     }) : null };
 }
-/** Servicecenter: en hall som vägen eller spåret går rakt igenom, med portar i båda ändar. */
+/** Depå: en hall som vägen eller spåret går rakt igenom, med portar i båda ändar. */
 function depotS(kind, ns) {
   const rail = kind === 'rail', h = rail ? 19 : 16, col = rail ? '#a4573f' : '#d9d3c4', S = (a, b, c, d, z0, z1, k, top) => (ns ? box(g0, a, b, c, d, z0, z1, k, top) : box(g0, b, a, d, c, z0, z1, k, top)); let g0;
   return { ground: sprite(72, 46, 36, 4, g => flat(g, 0.02, 0.02, 0.98, 0.98, '#a9a59b')),
@@ -475,11 +475,11 @@ export function makeSprites() {
   return P;
 }
 /** Allt som har företagets färg, på egna ark så att det kan bytas ut mitt i spelet: hållplatser, stationer och egna fabriker. */
-export async function themed(color, roadOnly = false) { // motspelare har bara hållplatser och servicecenter för väg
+export async function themed(color, noInd = false) { // motspelare har inga egna fabriker
   const first = pages.length, stS = memo(stationS), dep = {}, ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
-  for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); if (!roadOnly) { stS('rail', m, l, true); stS('rail', m, l, false); } }
-  for (const k of roadOnly ? ['road'] : ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
-  if (!roadOnly) for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
+  for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); stS('rail', m, l, true); stS('rail', m, l, false); }
+  for (const k of ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
+  if (!noInd) for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
     SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); SPAN = 2;
     ind[w][q] = Object.fromEntries(['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik'].map(t => [t, sprite(160, 150, 74, 78, g => scene(g, () => IND[t](g)))]));
   }

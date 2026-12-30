@@ -23,12 +23,12 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
 - Hållplatser och stationer får namn efter läget och det som finns intill, till exempel torg, kyrka, strand eller sågverket.
 - En järnvägsstation och en hållplats som ligger intill varandra blir ett resenav. De delar på resande, post och gods och tar emot samma varor.
-- Servicecenter för väg och järnväg, där fordonen köps och får service en gång om året. De tar emot passagerare och varor och lämnar några resande.
-- Vagnar kan läggas till och tas bort på tåg som redan går. Bytet görs i servicecentret.
+- Depåer för väg och järnväg, där fordonen köps och får service en gång om året. De tar emot passagerare och varor och lämnar några resande.
+- Vagnar kan läggas till och tas bort på tåg som redan går. Bytet görs i depån.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
 - Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.
-- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar och bussar och konkurrerar om gods och resande. Vägarna är gemensamma.
+- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar, bussar och tåg och konkurrerar om gods och resande. Vägarna är gemensamma, och spår från olika bolag kan korsas.
 - Tre svårighetsnivåer, Lätt, Normal och Svår, som väljs när världen skapas. De styr startkapital, fraktbetalning, drift, byggpriser och service.
 - Vägfordon får närtillägg för de första 12 rutorna, mest för passagerare och post. Tåg lönar sig bäst på långa sträckor med mycket last.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.

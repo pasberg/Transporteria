@@ -12,7 +12,7 @@ function pair(len = 4) {
 }
 const until = (S, f, max = 400) => { const e = S.day + max; while (S.day < e && !f()) { sim.tick(S); S.events = []; } assert.ok(f(), 'hann inte'); };
 
-test('vagnar byts i servicecentret, till rätt pris', () => {
+test('vagnar byts i depån, till rätt pris', () => {
   const { S, depot, v } = pair(), sell = sim.sellValue(v); assert.deepEqual(sim.setWagons(S, v, ['pass', 'pass', 'post', 'post']), { ok: true, done: false }); assert.equal(v.cargos.length, 2);
   const L = S.ledger.at(-1), m = L.fordon; until(S, () => !v.refit); assert.equal(v.trail.at(-1), depot.i); assert.equal(m - L.fordon, 2 * WAGON.price); assert.equal(sim.sellValue(v) - sell, WAGON.price); assert.deepEqual(v.holds.map(h => [h.c, h.cap]), [['pass', 80], ['post', 60]]); assert.equal(L.service || 0, 0, 'ingen service så långt i förväg');
   sim.setWagons(S, v, ['pass', 'post', 'post']); until(S, () => !v.refit); assert.equal(m - L.fordon, 1.5 * WAGON.price); assert.equal(v.cargos.length, 3);

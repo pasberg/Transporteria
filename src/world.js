@@ -110,7 +110,7 @@ export function createWorld({ seed = 'transporteria', size = 128, rivals = 0, di
   const S = {
     v: 1, ver: 6, seed: String(seed), size, rs: hashSeed(seed), day: 0, diff, money, loan: 0,
     terrain: new Uint8Array(N), shade: new Uint8Array(N), road: new Uint8Array(N), rail: new Uint8Array(N),
-    own: new Uint8Array(N), who: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
+    own: new Uint8Array(N), who: new Uint8Array(N), cross: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
     portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
     towns: [], industries: [], stations: [], depots: [], vehicles: [], rivals: [], cars: [], lights: [], nextId: 1,
     ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [], firm: cleanFirm(firm),
@@ -231,7 +231,7 @@ export function link(S, kind, i, d) {
 }
 
 // --- Spara / ladda ---
-const ARR = ['who', 'terrain', 'shade', 'road', 'rail', 'own', 'occ', 'sig', 'hgt', 'portal', 'tun'];
+const ARR = ['who', 'cross', 'terrain', 'shade', 'road', 'rail', 'own', 'occ', 'sig', 'hgt', 'portal', 'tun'];
 export function serialize(S) {
   const o = { ...S, events: [] };
   for (const k of ARR) { let s = ''; for (const b of S[k]) s += String.fromCharCode(b); o[k] = btoa(s); }

@@ -28,7 +28,7 @@ export class Renderer {
     const M = this.rivals = new Map(), old = [...(this.rskin?.values() || [])], K = this.rskin = new Map(); for (const r of rivals) M.set(r.id, r.firm.color);
     for (const s of old) s.drop(); for (const [id, color] of M) { const T = await themed(color, true); if (this.rskin !== K) return T.drop(); K.set(id, T); if (this.bits_) for (const b of this.bits_.values()) b.dirty = true; }
   }
-  /** Ägarens färg för ett fordon, en hållplats eller ett servicecenter. */
+  /** Ägarens färg för ett fordon, en hållplats eller en depå. */
   hue(o) { return (o.co && this.rivals?.get(o.co)) || this.color; }
   resize() { const r = this.cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); this.dpr = d; this.w = r.width; this.h = r.height; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d); }
   // --- Vridning. Världen ändras aldrig, bara hur den ritas. rot är antalet kvarts varv medurs. ---
@@ -96,7 +96,7 @@ export class Renderer {
     if (part.t === 'truck') seq(() => B(-0.07, 0.32, 0.18, 2, part.full ? 9 : 5, part.cargo), () => B(0.17, 0.13, 0.17, 1.5, 9, part.col));
     if (part.t === 'loco') { B(0, 0.5, 0.2, 2, 8, '#2b2d31'); seq(() => B(-0.13, 0.2, 0.21, 8, 13, part.col), () => B(0.14, 0.08, 0.1, 8, 14, '#1e1f22')); }
     if (part.t === 'loco2') { B(0, 0.52, 0.22, 2, 7, part.col); B(0, 0.5, 0.215, 7, 10, '#dbe6ea'); B(0, 0.52, 0.22, 10, 12.5, part.col); }
-    if (part.t === 'wagon') { B(0, 0.4, 0.2, 2, part.pax ? 7 : 5, part.pax ? this.color : '#4c5054'); if (part.pax) { B(0, 0.4, 0.195, 7, 9.5, part.cargo); B(0, 0.4, 0.2, 9.5, 11, '#3d3f42'); } else if (part.full) B(0, 0.36, 0.16, 5, 9, part.cargo); }
+    if (part.t === 'wagon') { B(0, 0.4, 0.2, 2, part.pax ? 7 : 5, part.pax ? part.col : '#4c5054'); if (part.pax) { B(0, 0.4, 0.195, 7, 9.5, part.cargo); B(0, 0.4, 0.2, 9.5, 11, '#3d3f42'); } else if (part.full) B(0, 0.36, 0.16, 5, 9, part.cargo); }
     if (part.t === 'car') { B(0, 0.25, 0.13, 1.2, 4.5, part.col); B(-0.02, 0.14, 0.12, 4.5, 7.2, '#33424c'); B(-0.02, 0.12, 0.115, 7.2, 7.8, part.col); }
     if (part.t === 'van') { B(-0.03, 0.2, 0.15, 1.4, 9, part.col); B(0.1, 0.08, 0.14, 1.4, 6, part.col); }
     g.restore();
@@ -110,7 +110,7 @@ export class Renderer {
     if (v.k !== undefined) { const p = this.pose(S, v); return p ? [{ t: CAR_TYPES[v.k].van ? 'van' : 'car', pose: p, col: carColor(v) }] : []; }
     const out = [], ahead = v.kind === 'rail' ? this.creep(S, v) : 0, add = (t, back, o) => { const b = back && v.pull ? Math.max(0, back - v.pull) : back; if (back && !b) return; const p = this.pose(S, v, b - ahead); if (p) out.push({ t, pose: p, ...o }); };
     if (v.kind === 'road') { const h = v.holds[0]; const q = this.bay.get(v.id); /* parkerade fordon står på rad vid kanten */ if (q !== undefined) { const p = this.pose(S, v, q * 0.4, 0.2) || this.pose(S, v, 0, 0.2); if (p) out.push({ t: h.c === 'pass' ? 'bus' : 'truck', pose: p, col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); } else add(h.c === 'pass' ? 'bus' : 'truck', 0, { col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
-    else { add(v.model === 'lok1' ? 'loco' : 'loco2', 0, { col: this.color }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.47 + k * 0.42, { cargo: CARGO[c].color, pax: c === 'pass' || c === 'post', full: h.n > h.cap * 0.05 }); }); }
+    else { add(v.model === 'lok1' ? 'loco' : 'loco2', 0, { col: this.hue(v) }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.47 + k * 0.42, { col: this.hue(v), cargo: CARGO[c].color, pax: c === 'pass' || c === 'post', full: h.n > h.cap * 0.05 }); }); }
     return out;
   }
   /** ui: { hover, preview:{tiles,ok}, radius:{i,kind,ok}, sel:{type,id}, marks:[stationId] } */
@@ -184,7 +184,7 @@ export class Renderer {
   /** Formen på en stationsruta i vyn. Perronger på flera rutor följer sin egen riktning, även där ett spår ansluter från sidan. */
   stMask(S, s, i) { const T = tilesOf(s); return rotl(T.length > 1 ? (T[1] - T[0] === 1 ? 10 : 5) : S[s.kind][i], this.rot); }
   art(S, s, i) { const m = this.stMask(S, s, i); const T = s.co && this.rskin?.get(s.co); return s.depot ? (T || this.skin).dep[s.kind][m & 5 && !(m & 10) ? 1 : 0] : (T ? T.stS : this.P.stS)(s.kind, m, s.lvl, i === s.i); }
-  /** Är platsen i vyn inne i ett servicecenter? Då syns inte det som är där. */
+  /** Är platsen i vyn inne i en depå? Då syns inte det som är där. */
   indoors(S, p) { if (!S.depots?.length) return false; const [a, b] = this.unview(p.u, p.v); return !!this.st.get(Math.floor(b) * S.size + Math.floor(a))?.depot; }
   /** Årstiden kommer fläckvis, ruta för ruta, under de första tolv dagarna. */
   seaOf(S, i) { return S.shade[i] < this.seaT ? this.sea : (this.sea + 3) & 3; }
@@ -217,7 +217,7 @@ export class Renderer {
     return this.K;
   }
   /** Allt som avgör hur rutan ser ut på marken. */
-  key(S, i) { const t = S.terrain[i]; return t | this.seaOf(S, i) << 3 | S.road[i] << 5 | S.rail[i] << 9 | (S.own[i] === 2 ? 1 << 13 : 0) | (S.portal[i] ? 1 << 14 : 0) | (this.st.has(i) ? 1 << 15 | this.st.get(i).lvl << 17 : 0) | (S.occ[i] ? 1 << 16 : 0); }
+  key(S, i) { const t = S.terrain[i]; return t | this.seaOf(S, i) << 3 | S.road[i] << 5 | S.rail[i] << 9 | (S.own[i] === 2 ? 1 << 13 : 0) | (S.portal[i] ? 1 << 14 : 0) | (this.st.has(i) ? 1 << 15 | this.st.get(i).lvl << 17 : 0) | (S.occ[i] ? 1 << 16 : 0) | (S.cross[i] ? 1 << 19 : 0); }
   touch(i, but) {
     const S = this.S, n = S.size, [a, b] = this.view(i % n + 0.5, (i / n | 0) + 0.5), x = (a - b) * TW, y = (a + b) * TH - shapeOf(S).base[i] * LV;
     for (const q of this.bits_.values()) if (q !== but && x + 104 > q.x && x - 104 < q.x + q.w && y + 80 > q.y && y - 110 < q.y + q.w) q.dirty = true;
@@ -249,7 +249,8 @@ export class Renderer {
       const s = this.st.get(i); if (s) put(g, this.art(S, s, i).ground, sx, sy);
       if (S.portal[i]) { this.portalRoad(S, i, x, y, g); continue; }
       if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i)), sx, sy);
-      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
+      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.cross[i] ? S.rail[i] & 5 : S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
+      if (S.cross[i]) put(g, P.railS(rotl(S.rail[i] & 10, r), false, true, w ? 0 : rotl(slope[i], r), 0), sx, sy); // två bolags spår korsas rakt över
     }
   }
   peak(S, i) { // högre toppar längre in i bergen

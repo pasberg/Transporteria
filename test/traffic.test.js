@@ -87,8 +87,8 @@ test('fullt lager stoppar förädlingen', () => {
 test('tunnlar byggs, används, kostar mer och kan rivas', () => {
   for (const kind of ['road', 'rail']) {
     const S = createWorld({ seed: 'h128' }), N = S.size ** 2; S.money = 1e9; let plan;
-    for (let i = 0; i < N && !plan; i++) { const p = shapeOf(S).slope[i] ? sim.planTunnel(S, kind, i) : {}; if (p.ok && p.tiles.length > 5) plan = p; }
-    const r = sim.buildTunnel(S, kind, plan.a); assert.ok(r.ok, r.msg);
+    for (let i = 0; i < N && !plan; i++) { const p = shapeOf(S).slope[i] ? sim.planTunnel(S, kind, i, true) : {}; if (p.ok && p.tiles.length > 5) plan = p; }
+    const r = sim.buildTunnel(S, kind, plan.a, true); assert.ok(r.ok, r.msg);
     assert.ok(r.cost > r.tiles.length * (kind === 'road' ? 5000 : 10000));
     const path = sim.findPath(S, kind, r.a, r.b); assert.equal(path.length, r.tiles.length - 1); assert.ok(path.slice(0, -1).every(n => n >= N));
     assert.ok(sim.findPath(S, kind, r.b, r.a)); assert.ok(!sim.buildTunnel(S, kind, plan.a).ok);
@@ -101,10 +101,10 @@ test('tunnlar byggs, används, kostar mer och kan rivas', () => {
 test('trafik genom tunnel i kuperad terräng', () => {
   const S = createWorld({ seed: 'h128' }), n = S.size; S.money = 1e9; let done = 0;
   for (let i = 0; i < n * n && done < 3; i++) {
-    if (!shapeOf(S).slope[i]) continue; const p = sim.planTunnel(S, 'rail', i); if (!p.ok || p.tiles.length < 5) continue;
+    if (!shapeOf(S).slope[i]) continue; const p = sim.planTunnel(S, 'rail', i, true); if (!p.ok || p.tiles.length < 5) continue;
     const out = (a, d) => { let t = a; const D = [-n, 1, n, -1][d]; for (let k = 1; k < 14; k++) { t += D; if (t < 0 || t >= n * n || S.portal[t]) return -1; if (k > 1 && sim.canStation(S, 'rail', t).ok) return t; } return -1; };
     const a = out(p.a, (p.d + 2) % 4), b = out(p.b, p.d); if (a < 0 || b < 0) continue;
-    const t = sim.buildTunnel(S, 'rail', i); if (!t.ok) continue;
+    const t = sim.buildTunnel(S, 'rail', i, true); if (!t.ok) continue;
     const s = [a, b].map(q => sim.placeStation(S, 'rail', q)); if (!s[0].ok || !s[1].ok) continue;
     if (!sim.build(S, 'rail', a, p.a).ok || !sim.build(S, 'rail', p.b, b).ok) continue;
     const ids = s.map(q => q.station.id); for (let k = 0; k < 2; k++) sim.addVehicle(S, 'lok1', ['pass', 'pass'], k ? ids : [...ids].reverse(), false); done++;

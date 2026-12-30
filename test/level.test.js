@@ -24,7 +24,7 @@ test('hållplats går att bygga i en backe efter planing, och en tunnel skyddas'
   const S = createWorld({ seed: 'h128' }), n = S.size; S.money = 1e9; let ok = false;
   for (let i = 0; i < n * n && !ok; i++) if (shapeOf(S).slope[i] && S.terrain[i] === 1 && !sim.canStation(S, 'road', i).ok && sim.levelLand(S, i, i).ok) ok = sim.placeStation(S, 'road', i).ok;
   assert.ok(ok);
-  let t; for (let i = 0; i < n * n && !t; i++) { const p = sim.planTunnel(S, 'rail', i); if (p.ok && p.mid.length > 3) t = sim.buildTunnel(S, 'rail', i); }
+  let t; for (let i = 0; i < n * n && !t; i++) { const p = sim.planTunnel(S, 'rail', i, true); if (p.ok && p.mid.length > 3) t = sim.buildTunnel(S, 'rail', i, true); }
   assert.ok(!sim.planLevel(S, t.a, t.mid[2]).ok);
   const low = S.terrain.findIndex((q, i) => q === 1 && shapeOf(S).base[i] === 0 && !shapeOf(S).slope[i]);
   assert.ok(!sim.planLevel(S, low, low).ok, 'redan plan');

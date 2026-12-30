@@ -23,7 +23,7 @@ test('högre nivå ger mindre betalt och dyrare väg, räls, tunnel, signal, dri
   const a = 20 * 64 + 10, W = IDS.map(flat);
   assert.ok(up(W.map(S => -sim.payment(S, 'pass', 100, a, a + 20, 0, 'road')))); assert.ok(up(W.map(S => sim.runCost(S, 20000)))); assert.ok(up(W.map(S => sim.serviceCost(S, { price: 140000 }))));
   for (const S of W) { const v = levelOf(S); assert.equal(sim.payment(S, 'kol', 10, a, a, 0), 10 * CARGO.kol.cost, 'inköpspriset är detsamma'); 
-    for (const kind of ['road', 'rail']) { S.money = 1e6; const r = sim.build(S, kind, a + (kind === 'rail' ? 640 : 0), a + 5 + (kind === 'rail' ? 640 : 0)); assert.ok(r.ok, r.msg); assert.equal(r.cost, Math.round(6 * PRICE[kind] * v.build)); assert.equal(S.money, 1e6 - r.cost); }
+    for (const kind of ['road', 'rail']) { S.money = 1e6; if (kind === 'rail') sim.placeStation(S, 'rail', a + 640); S.money = 1e6; const r = sim.build(S, kind, a + (kind === 'rail' ? 640 : 0), a + 5 + (kind === 'rail' ? 640 : 0)); assert.ok(r.ok, r.msg); assert.equal(r.cost, Math.round(6 * PRICE[kind] * v.build)); assert.equal(S.money, 1e6 - r.cost); }
     S.money = 1e6; assert.ok(sim.toggleSignal(S, a + 642).ok); assert.equal(S.money, 1e6 - PRICE.signal * v.build);
   }
 });

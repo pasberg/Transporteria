@@ -16,6 +16,7 @@ test('alla marktyper finns, kostar olika och ändrar vad en väg kostar', () => 
   assert.equal(new Set(TERRAIN.map(t => PRICE.terrain[t])).size, TERRAIN.length);
   for (const kind of ['road', 'rail']) for (let t = 0; t < TERRAIN.length; t++) {
     const B = blank(), a = 20 * 64 + 10; for (let k = 0; k < 6; k++) for (let y = 0; y < 64; y++) B.terrain[y * 64 + 10 + k] = t;
+    if (kind === 'rail') { B.stations.push({ id: 1, kind, i: a, tiles: [a] }); } // järnväg måste börja vid en station
     const r = sim.build(B, kind, a, a + 5); assert.ok(r.ok, r.msg);
     assert.equal(r.cost, Math.round(6 * PRICE[kind] * PRICE.terrain[TERRAIN[t]])); assert.equal(B.money, 1e6 - r.cost);
   }
