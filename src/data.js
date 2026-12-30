@@ -92,6 +92,14 @@ export const TERRAIN = ['water', 'grass', 'forest', 'mountain', 'sand', 'field',
 export const TERRAIN_NAME = ['Vatten', 'Gräsmark', 'Skog', 'Berg', 'Strand', 'Åkermark', 'Myr', 'Hällmark'];
 export const HOUSE_POP = [0, 6, 14, 30, 64, 120, 210, 340]; // resenärer och post räknas på samma tal
 export const PUMP_POP = [120, 900, 3000];          // invånare som ger en första, andra och tredje bensinstation
+// Svårighetsnivåer. Talen är faktorer: pay = frakttaxan, run = fordonens drift, build = väg, räls och markarbeten, svc = årlig service. Nivån sparas i spelet (S.diff).
+export const LEVELS = {
+  latt:   { name: 'Lätt',   money: 400000, pay: 1,    run: 1,   build: 1,    svc: 1 },
+  normal: { name: 'Normal', money: 300000, pay: 0.88, run: 1.2, build: 1.25, svc: 1.7 },
+  svar:   { name: 'Svår',   money: 300000, pay: 0.75, run: 1.5, build: 1.5,  svc: 2.5 },
+};
+/** Spel från tiden före nivåerna har kvar balansen de började med, alltså Lätt. */
+export const levelOf = S => (Object.hasOwn(LEVELS, S.diff ?? '') ? LEVELS[S.diff] : LEVELS.latt);
 // Årstider: 0 vinter (dec-feb), 1 vår, 2 sommar, 3 höst. Talen är faktorer med årssnittet 1, utom farten.
 export const SEASON = [
   { name: 'vinter', prod: { sad: 0.2, timmer: 1.3 }, trips: { pass: 0.85, post: 1.3 }, road: 0.88 },

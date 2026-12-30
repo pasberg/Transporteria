@@ -27,7 +27,7 @@ for (const kind of ['road', 'rail']) {
   test(`fordonen åker på service varje år och kör sedan vidare (${kind})`, () => {
     const { S, buy } = line(kind), d = sim.placeDepot(S, kind, at(25, 30)).depot; sim.build(S, kind, d.i, at(25, 25)); const V = [0, 1, 2].map(() => buy().vehicle), seen = new Map(), was = new Map(); let paid = 0;
     run(S, 365 * 4, () => { for (const v of V) { if (v.state === 'service' && was.get(v) !== 'service') { assert.equal(v.trail.at(-1), d.i); seen.set(v, [...(seen.get(v) || []), S.day]); assert.ok(v.holds.every(h => !h.n), 'åker tomt'); } was.set(v, v.state); } });
-    for (const v of V) { const L = seen.get(v); assert.ok(L.length === 3 || L.length === 4, `${L}`); L.slice(1).forEach((x, k) => assert.ok(Math.abs(x - L[k] - 365) < 45, `${L}`)); assert.ok(!v.lost && S.day - v.svc < SERVICE.grace); paid += L.length * sim.serviceCost(v); }
+    for (const v of V) { const L = seen.get(v); assert.ok(L.length === 3 || L.length === 4, `${L}`); L.slice(1).forEach((x, k) => assert.ok(Math.abs(x - L[k] - 365) < 45, `${L}`)); assert.ok(!v.lost && S.day - v.svc < SERVICE.grace); paid += L.length * sim.serviceCost(S, v); }
     assert.equal(-S.ledger.reduce((a, l) => a + (l.service || 0), 0), paid); assert.ok(S.delivered.pass > 500, String(S.delivered.pass));
   });
 }

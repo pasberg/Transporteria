@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE, LOCAL } from './data.js';
+import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE, LOCAL, levelOf } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -109,7 +109,12 @@ function applyFlip(S, kind, p) {
 }
 const occupied = S => { const s = new Set(), st = stTiles(S); for (const v of S.vehicles) { if (v.kind === 'rail') for (const i of ownedTiles(S, v, st)) s.add(i); for (const i of v.trail.slice(-2)) s.add(i); if (v.path?.length) s.add(v.path[0]); } return s; };
 
-export const tileCost = (S, kind, i) => PRICE[kind] * PRICE.terrain[TERRAIN[S.terrain[i]]] * (shapeOf(S).slope[i] ? PRICE.slope : 1);
+/** Byggpris på spelets svårighetsnivå. */
+export const buildCost = (S, kr) => Math.round(kr * levelOf(S).build);
+/** Driftkostnad per år för en modell eller en vagn på spelets nivå. */
+export const runCost = (S, kr) => Math.round(kr * levelOf(S).run);
+export const rateOf = (S, c) => CARGO[c].rate * levelOf(S).pay;
+export const tileCost = (S, kind, i) => levelOf(S).build * PRICE[kind] * PRICE.terrain[TERRAIN[S.terrain[i]]] * (shapeOf(S).slope[i] ? PRICE.slope : 1);
 const usable = (S, kind, i, blocked) => !S.occ[i] && !blocked.has(i);
 
 /** Billigaste sträckning mellan två rutor. Undviker hus och korsar det andra nätet bara rakt över. */
@@ -145,7 +150,7 @@ export function planBuild(S, kind, a, b, avoid, flips = true) {
   if (moves.length && (used.includes(-1) || new Set(used).size !== used.length || moves.some(m => tiles.includes(m.C2) || tiles.includes(m.D)))) return planBuild(S, kind, a, b, avoid, false);
   let cost = moves.reduce((q, m) => q + m.cost, 0);
   for (const i of tiles) if (!net[i]) cost += tileCost(S, kind, i);
-  dirs.forEach((d, k) => { if (net[tiles[k]] && net[tiles[k + 1]] && !(net[tiles[k]] & (1 << d))) cost += PRICE.link; });
+  dirs.forEach((d, k) => { if (net[tiles[k]] && net[tiles[k + 1]] && !(net[tiles[k]] & (1 << d))) cost += buildCost(S, PRICE.link); });
   return { ok: true, tiles, dirs, moves, cost: Math.round(cost) };
 }
 export function build(S, kind, a, b) {
@@ -174,7 +179,7 @@ export function toggleSignal(S, i) {
   if (!S.rail[i]) return fail('Signaler sätts på järnvägsspår.');
   if (!canSignal(S, i)) return fail('Signalen måste stå på spåret mellan växlar, inte i en växel, plankorsning eller station.');
   const [d, e] = PLAIN[S.rail[i]]; // norr eller öster först
-  if (!S.sig[i]) { if (S.money < PRICE.signal) return fail('Du har inte råd.'); S.sig[i] = d + 1; book(S, 'bygge', -PRICE.signal); }
+  if (!S.sig[i]) { const kr = buildCost(S, PRICE.signal); if (S.money < kr) return fail('Du har inte råd.'); S.sig[i] = d + 1; book(S, 'bygge', -kr); }
   else S.sig[i] = S.sig[i] === d + 1 ? e + 1 : 0;
   S.netv.rail++;
   return { ok: true, state: S.sig[i] };
@@ -214,7 +219,7 @@ export function planSiding(S, a, b) {
   const wagons = Math.min(...runs.map(r => (stationAt(S, r.T[0]) ? 12 : Math.floor((runLen(r.T, 0, r.spots[0][1]) - 1.3) / 0.42) + 1)));
   if (wagons < 1) return fail('Dra en längre sträcka så att ett tåg får plats.');
   const n = runs.reduce((s, r) => s + r.spots.length, 0);
-  return { ...p, cost: p.cost + n * PRICE.signal, signals: runs, inner, wagons: Math.min(12, wagons) };
+  return { ...p, cost: p.cost + n * buildCost(S, PRICE.signal), signals: runs, inner, wagons: Math.min(12, wagons) };
 }
 export function buildSiding(S, a, b) {
   const p = planSiding(S, a, b), r = lay(S, 'rail', p);
@@ -251,7 +256,7 @@ export function planLevel(S, a, b) {
   }
   const rock = tiles.filter(i => S.terrain[i] === MOUNTAIN);
   if (!steps && !rock.length) return fail('Marken är redan plan här.');
-  return { ok: true, tiles, hgt, rock, goal, cost: steps * PRICE.level + rock.length * PRICE.blast };
+  return { ok: true, tiles, hgt, rock, goal, cost: buildCost(S, steps * PRICE.level + rock.length * PRICE.blast) };
 }
 export function levelLand(S, a, b) {
   const p = planLevel(S, a, b); if (!p.ok) return p;
@@ -298,7 +303,7 @@ export function planTunnel(S, kind, a) {
   }
   if (!best) return fail('Ingen tunnel får plats här. Berget måste gå ner igen på andra sidan.');
   const tiles = [a, ...best.mid, best.b];
-  return { ok: true, tiles, ...best, a, cost: PRICE.tunnel[kind] * tiles.length };
+  return { ok: true, tiles, ...best, a, cost: buildCost(S, PRICE.tunnel[kind] * tiles.length) };
 }
 export function buildTunnel(S, kind, a) {
   const p = planTunnel(S, kind, a); if (!p.ok) return p;
@@ -658,7 +663,7 @@ export function depotFault(S, kind, orders) {
   if (!S.depots.some(d => d.kind === kind)) return `Bygg ett servicecenter för ${KIND[kind]} först.`;
   return depotFor(S, kind, orders) ? '' : `Inget servicecenter för ${KIND[kind]} har ${kind === 'road' ? 'väg' : 'spår'} till alla stopp på rutten.${kind === 'rail' && depotFor({ ...S, sig: null }, kind, orders) ? ' Signalerna är i vägen.' : ''}`;
 }
-export const serviceCost = v => Math.round(v.price * SERVICE.cost / 100) * 100;
+export const serviceCost = (S, v) => Math.round(v.price * SERVICE.cost * levelOf(S).svc / 100) * 100;
 export const overdue = (S, v) => S.day - v.svc > SERVICE.grace;
 /** Skickar iväg fordonet från stationen s om det är dags för service eller vagnbyte. Tomma fordon åker direkt, lastade först när det dragit ut på tiden. */
 function sendToDepot(S, v, s) {
@@ -678,7 +683,7 @@ function skipDepot(S, v) { v.svcAt = 0; v.svcTry = S.day + 5; v.netv = -1; v.los
 function inDepot(S, v, dt) {
   v.dwell += dt; if (v.kind === 'rail') v.pull = Math.min(99, v.pull + dt * 6);
   if (v.dwell < SERVICE.days || (v.kind === 'rail' && v.pull < trainLength(v))) return;
-  if (v.svc - S.day < 90) { const kr = serviceCost(v); book(S, 'service', -kr); v.year -= kr; v.svc = Math.max(v.svc + 365, S.day + 300); v.svcWarn = false; } // ett vagnbyte strax före servicen räknas som årets besök
+  if (v.svc - S.day < 90) { const kr = serviceCost(S, v); book(S, 'service', -kr); v.year -= kr; v.svc = Math.max(v.svc + 365, S.day + 300); v.svcWarn = false; } // ett vagnbyte strax före servicen räknas som årets besök
   if (v.refit) refit(S, v);
   if (v.kind === 'rail') { v.trail = v.trail.slice(-1); v.pull = 99; v.clr = 0; }
   Object.assign(v, { svcAt: 0, state: 'move', dwell: 0, path: null, sp: 0, netv: -1 });
@@ -766,7 +771,7 @@ const intact = (S, v) => { let a = v.trail[v.trail.length - 1]; for (let k = 0; 
 export function payment(S, cargo, n, a, b, days, kind) {
   const D = CARGO[cargo], dist = manhattan(S, a, b), paid = dist + (kind === 'road' ? Math.min(dist, LOCAL.tiles) * (cargo === 'pass' || cargo === 'post' ? LOCAL.folk : LOCAL.gods) : 0);
   const late = Math.max(0, days - D.slack - dist * 0.75);
-  return Math.round(n * (D.cost + paid * D.rate) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
+  return Math.round(n * (D.cost + paid * rateOf(S, cargo)) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
 }
 function unload(S, v, s) {
   let sum = 0;
@@ -1172,7 +1177,7 @@ function daily(S) {
   for (const s of S.stations) for (const [c, f, n] of [['pass', TRIPS.pass, s.share + s.crew], ['post', TRIPS.post, s.share]]) if (n) s.wait[c] = Math.min(20 + n * f * TRIPS.days, s.wait[c] + n * f * SEASON[seasonOf(S)].trips[c]);
   for (const t of S.towns) { t.g += growthRate(S, t); while (t.g >= 1) { t.g--; growTown(S, t); } }
   let run = 0;
-  for (const v of S.vehicles) { const r = (modelOf(v.model).run + (v.kind === 'rail' ? v.cargos.length * WAGON.run : 0)) / 365; v.year -= r; run += r; }
+  for (const v of S.vehicles) { const r = runCost(S, modelOf(v.model).run + (v.kind === 'rail' ? v.cargos.length * WAGON.run : 0)) / 365; v.year -= r; run += r; }
   if (run) book(S, 'drift', -run);
   if (Math.floor(S.day) % 5 === 0) { refreshStations(S); refreshLights(S); }
   spawnCars(S);
