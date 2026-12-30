@@ -60,3 +60,17 @@ test('årstider: rätt månader, skörd på hösten och snittet över året är 
   S.day = 0; const f = S.industries.find(o => o.type === 'bondgard'), made = m => { f.stock.sad = 0; const a = f.made; days(S, 20); return f.made; };
   f.made = 0; const w = made(); S.day = 245; f.made = 0; const h = made(); assert.ok(h > w * 5, `${w} ${h}`);
 });
+
+test('bensinstationer ställs aldrig framför en vägände', () => {
+  for (const seed of ['a', 'b', 'c']) {
+    const S = createWorld({ seed, size: 128 }), P = () => S.industries.filter(o => o.type === 'bensin'), i = o => o.y * S.size + o.x; assert.ok(P().length > 5); assert.ok(P().every(o => !sim.capsRoad(S, i(o))));
+    const n = P().length; for (const t of S.towns) { for (let k = 0; k < 60; k++) sim.growTown(S, t); const had = new Set(P()); sim.ensurePumps(S, t); for (const o of P()) if (!had.has(o)) assert.ok(!sim.capsRoad(S, i(o))); } assert.ok(P().length > n);
+  }
+});
+
+test('en station som blockerar en vägände i en gammal sparfil flyttas, men inte om spelaren använder den', () => {
+  const S = createWorld({ seed: 'a', size: 128 }), o = S.industries.find(q => q.type === 'bensin'), n = S.size, end = [...S.road.keys()].flatMap(r => { const d = [1, 2, 4, 8].indexOf(S.road[r]), f = d < 0 ? -1 : neighbor(S, r, (d + 2) % 4); return f >= 0 && !S.occ[f] && !S.road[f] && S.terrain[f] === 1 && sim.canStation({ ...S, money: 1e7 }, 'road', r).ok && sim.byId(S.towns, o.town).roads.includes(r) ? [[r, f]] : []; })[0]; assert.ok(end);
+  S.occ[o.y * n + o.x] = 0; o.x = end[1] % n; o.y = end[1] / n | 0; S.occ[end[1]] = 2; S.ver = 5; const get = Z => { const q = sim.byId(Z.industries, o.id); return q.y * n + q.x; };
+  const Z = deserialize(serialize(S)); assert.notEqual(get(Z), end[1]); assert.equal(Z.occ[end[1]], 0); assert.equal(Z.occ[get(Z)], 2); assert.ok(!sim.capsRoad(Z, get(Z)));
+  S.money = 1e7; const s = sim.placeStation(S, 'road', end[0]); assert.ok(s.ok, s.msg); S.ver = 5; assert.equal(get(deserialize(serialize(S))), end[1]);
+});

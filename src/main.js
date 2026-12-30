@@ -453,7 +453,7 @@ function bindFirm() {
   f.onchange = () => { if (S) { refresh(); save(); } };
 }
 function begin(world) {
-  S = R.S = world; wear(S.firm); touched = false; R.rot = 0; acc = 0; buy = null; panel = null; R.floats = []; for (const q of ['#top', '#tools', '#mini']) $(q).hidden = false;
+  S = R.S = world; R.birds.clear(); wear(S.firm); touched = false; R.rot = 0; acc = 0; buy = null; panel = null; R.floats = []; for (const q of ['#top', '#tools', '#mini']) $(q).hidden = false;
   const t = S.towns.reduce((a, b) => (Math.hypot(b.x - S.size / 2, b.y - S.size / 2) < Math.hypot(a.x - S.size / 2, a.y - S.size / 2) ? b : a)); R.center(S, t.y * S.size + t.x); R.cam.z = innerWidth < 760 ? 0.7 : 0.95; R.miniAt = -1e9;
   setTool('look'); setSpeed(1); hud(); show(S.flags.d_varor || innerWidth < 760 ? null : { type: 'guide' }); $('#dlg').close();
 }

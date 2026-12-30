@@ -840,12 +840,12 @@ export function upgradeSave(S) {
     S.vehicles.forEach((v, k) => { v.svc ??= S.day + 180 + k * 53 % 185; v.svcAt ??= 0; });
     if (S.vehicles.length && !S.depots.length) S.events.push({ type: 'toast', text: 'Nytt: fordon köps i ett servicecenter och måste dit på service varje år. Bygg ett för väg och ett för järnväg inom ett halvår.' });
   }
-  S.ver = 5;
+  const pumps = (S.ver || 1) < 6; S.ver = 6;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
   S.cars ??= [];
   if (!S.lights) { S.lights = []; refreshLights(S); }
   if (renamed) S.stations.forEach((s, k) => { s.name = stopName(S, s.kind, s.i, tilesOf(s), S.stations.slice(0, k)); }); // namnen följde förut bara en fast ordning
-  refreshStations(S);
+  refreshStations(S); if (pumps) { freeEnds(S); refreshStations(S); }
 }
 
 // --- Biltrafik: köer, trafikljus, bommar och ortsbornas bilar ---
@@ -1038,7 +1038,7 @@ export function growTown(S, t) {
   const clear = i => i >= 0 && !S.road[i] && !S.rail[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !stationAt(S, i);
   const open = i => clear(i) && !S.occ[i];
   const straightEnd = (r, d) => S.road[r] === 1 << opp(d); // återvändsgata som pekar åt d
-  const caps = i => [0, 1, 2, 3].some(d => { const q = neighbor(S, i, d); return q >= 0 && S.road[q] === 1 << d; }); // skulle ett hus här täppa till en återvändsgata?
+  const caps = i => capsRoad(S, i);
   const onward = i => [0, 1, 2, 3].some(d => { const q = neighbor(S, i, d), f = neighbor(S, i, opp(d)); return q >= 0 && S.road[q] === 1 << d && f >= 0 && open(f); });
   const streets = frontage(S, t), pull = pullOf(S, t), fresh = i => t.razed?.[i] === undefined || S.day - t.razed[i] > 365;
   const pick = () => { const a = streets[randInt(S, streets.length)]; if (!pull || rand(S) < 0.2) return a; let best = a; for (let q = 0; q < 3; q++) { const b = streets[randInt(S, streets.length)]; if (pull(b) > pull(best)) best = b; } return best; };
@@ -1084,14 +1084,26 @@ function ensureShops(S, t) {
   if (n >= 9 && !t.houses.some(h => h.s === 2)) { const h = pick(q => q.l <= 2); if (h) { h.s = 2; h.l = 2; } }
 }
 function countPop(S, t) { ensureShops(S, t); t.pop = t.houses.reduce((a, h) => a + HOUSE_POP[h.l], 0); }
-/** Bensinstationer vid ortens gator, helst i utkanten. */
+/** Ligger rutan rakt framför en vägände, så att en byggnad där hindrar vägen från att fortsätta? */
+export const capsRoad = (S, i) => [0, 1, 2, 3].some(d => { const q = neighbor(S, i, d); return q >= 0 && S.road[q] === 1 << d; });
+/** Bästa platsen för en bensinstation: vid ortens gator, helst i utkanten, men aldrig framför en vägände. */
+function pumpSpot(S, t) {
+  const { slope } = shapeOf(S), spots = new Set(t.roads.flatMap(r => [0, 1, 2, 3].map(d => neighbor(S, r, d))).filter(i => i >= 0 && canPump(S, i) && !slope[i] && !capsRoad(S, i)));
+  const far = i => Math.hypot(i % S.size - t.x, (i / S.size | 0) - t.y), pumps = S.industries.filter(o => o.type === 'bensin');
+  return [...spots].filter(q => !pumps.some(o => Math.hypot(o.x - q % S.size, o.y - (q / S.size | 0)) < 4)).sort((a, b) => far(b) - far(a) || a - b)[0];
+}
+/** Flyttar bensinstationer som blockerar en vägände i äldre sparfiler, om ingen av spelarens hållplatser når dem. */
+function freeEnds(S) {
+  for (const o of S.industries) if (o.type === 'bensin' && !o.own && o.town && capsRoad(S, o.y * S.size + o.x) && !S.stations.some(s => s.cat?.inds.includes(o.id))) {
+    const t = byId(S.towns, o.town), i = t && pumpSpot(S, t); if (i === undefined) continue;
+    S.occ[o.y * S.size + o.x] = 0; o.x = i % S.size; o.y = i / S.size | 0; S.occ[i] = 2; if (S.terrain[i] !== 4) S.terrain[i] = GRASS;
+  }
+}
+/** Orten får fler bensinstationer när den växer. */
 export function ensurePumps(S, t) {
-  const want = PUMP_POP.filter(p => t.pop >= p).length, { slope } = shapeOf(S);
+  const want = PUMP_POP.filter(p => t.pop >= p).length;
   for (let have = S.industries.filter(o => o.type === 'bensin' && o.town === t.id && !o.own).length; have < want; have++) {
-    const spots = new Set(t.roads.flatMap(r => [0, 1, 2, 3].map(d => neighbor(S, r, d))).filter(i => i >= 0 && canPump(S, i) && !slope[i]));
-    const far = i => Math.hypot(i % S.size - t.x, (i / S.size | 0) - t.y), pumps = S.industries.filter(o => o.type === 'bensin');
-    const i = [...spots].filter(q => !pumps.some(o => Math.hypot(o.x - q % S.size, o.y - (q / S.size | 0)) < 4)).sort((a, b) => far(b) - far(a) || a - b)[0];
-    if (i === undefined) return; addIndustry(S, 'bensin', i, { town: t.id });
+    const i = pumpSpot(S, t); if (i === undefined) return; addIndustry(S, 'bensin', i, { town: t.id });
   }
 }
 const canPump = (S, i) => !S.occ[i] && !S.road[i] && !S.rail[i] && !S.portal[i] && S.terrain[i] !== WATER && S.terrain[i] !== MOUNTAIN && !stationAt(S, i) && [0, 1, 2, 3].some(d => { const n = neighbor(S, i, d); return n >= 0 && S.road[n] && !S.portal[n]; });

@@ -1,3 +1,4 @@
+import { Birds } from './birds.js';
 import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
 import { TW, TH, LV, iso, put, useSheet, makeSprites, themed, orientedBox, poly, SMOKE, turned, curve, SPILL } from './sprites.js';
 import { inkOf } from './firm.js';
@@ -14,7 +15,7 @@ const kr = n => Math.round(n).toLocaleString('sv-SE');
 export class Renderer {
   constructor(canvas, mini) {
     this.cv = canvas; this.g = canvas.getContext('2d'); this.mini = mini; this.P = makeSprites();
-    this.cam = { x: 0, y: 0, z: 1 }; this.floats = []; this.time = 0; this.miniAt = -1e9; this.rot = 0; this.grid = false;
+    this.cam = { x: 0, y: 0, z: 1 }; this.floats = []; this.time = 0; this.miniAt = -1e9; this.rot = 0; this.grid = false; this.birds = new Birds();
     this.resize();
   }
   /** Byter företagets färg. Fordonen byter direkt, byggnaderna när deras bilder är klara. */
@@ -29,7 +30,7 @@ export class Renderer {
   proj(u, v, z = 0) { const n = this.S.size, r = this.rot; return r === 0 ? iso(u, v, z) : r === 1 ? iso(n - v, u, z) : r === 2 ? iso(n - u, n - v, z) : iso(v, n - u, z); }
   rotate(S, k) {
     const p = this.pick(S, this.w / 2, this.h / 2).map(q => Math.max(0, Math.min(S.size, q)));
-    this.rot = (this.rot + k + 4) % 4; [this.cam.x, this.cam.y] = this.proj(...p, heightAt(S, ...p) * LV); this.miniAt = -1e9;
+    this.birds.clear(); this.rot = (this.rot + k + 4) % 4; [this.cam.x, this.cam.y] = this.proj(...p, heightAt(S, ...p) * LV); this.miniAt = -1e9;
   }
   center(S, i) { this.S = S; i %= S.size * S.size; const u = i % S.size + 0.5, v = (i / S.size | 0) + 0.5; [this.cam.x, this.cam.y] = this.proj(u, v, heightAt(S, u, v) * LV); }
   follow(q) { [this.cam.x, this.cam.y] = iso(q.u, q.v, q.z); }
@@ -166,6 +167,7 @@ export class Renderer {
       const T = ui.preview.tiles.map(i => this.view(i % n + 0.5, (i / n | 0) + 0.5)).sort((a, b) => b[0] + b[1] - a[0] - a[1])[0], x = (T[0] - T[1]) * TW, y = (T[0] + T[1] - 1) * TH - base[ui.preview.tiles[0]] * LV;
       g.globalAlpha = 0.7; ui.ghost === 'bensin' ? put(g, this.skin.pump[0][r], x, y) : put(g, this.skin.ind[0][r][ui.ghost], x, y - 2 * TH); g.globalAlpha = 1;
     }
+    if (!this.still) { const [a, b] = this.proj(0, 0), [p, q] = this.proj(0, -1), l = Math.hypot(p - a, q - b); this.birds.update(dt, this.sea, { x: c.x, y: c.y, hw, hh }, [(p - a) / l, (q - b) / l]); this.birds.draw(g, c.z); }
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     if (this.sea === 0 && !this.still) this.snow(S, g);
     this.labels(S, ui, g, dt);

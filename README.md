@@ -14,6 +14,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Åar som rinner från inlandet till sjöar och hav. Orterna bygger egna broar när de växer.
 - En lista över orter och industrier som kan sorteras på storlek eller tillgängligt gods, bokstavsordning och tillväxt.
 - Stopp kan läggas till och tas bort mitt i en rutt utan att fordonet börjar om.
+- Fåglar och fågelsträck som flyger förbi ibland, utom på vintern.
 - Årstider som syns på kartan och påverkar skörd, skogsbruk, resande, post och vägfordonens fart.
 - Egna fabriker och bensinstationer. De är dyra att bygga, men varorna därifrån är gratis att hämta.
 - Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.
