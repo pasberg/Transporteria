@@ -2,6 +2,7 @@ import { sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGO
 import { createWorld, serialize, deserialize, openFile, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { listSaves, readSave, writeSave, removeSave } from './saves.js';
+import { COLORS, FIRM_NAME, NAME_LEN, cleanFirm, inkOf, textOf } from './firm.js';
 import { Renderer } from './render.js';
 import { bakeAll } from './sprites.js';
 
@@ -296,13 +297,13 @@ const V = {
   fleet() { return `<h2>Mina fordon</h2><p class="mute">${S.vehicles.length} fordon. Vinst i år visas till höger.</p>${S.vehicles.map(vehBtn).join('') || '<p>Du har inga fordon ännu. Bygg två hållplatser med väg emellan och köp sedan ett fordon.</p>'}<div class="btns"><button class="pri" data-a="buy">Köp fordon</button></div>`; },
   money() {
     const L = S.ledger.slice(-3).reverse(), C = [['frakt', 'Leveranser'], ['inkop', 'Godsinköp'], ['drift', 'Fordonsdrift'], ['underhall', 'Underhåll'], ['ranta', 'Ränta'], ['bygge', 'Byggen'], ['fordon', 'Fordonsköp']];
-    return `<h2>Ekonomi</h2><table><tr><th>kr</th>${L.map(l => `<th>${l.year}</th>`).join('')}</tr>${C.map(([k, n]) => `<tr><td>${n}</td>${L.map(l => `<td>${num(l[k] || 0)}</td>`).join('')}</tr>`).join('')}<tr class="sum"><td>Resultat</td>${L.map(l => { const s = C.reduce((a, [k]) => a + (l[k] || 0), 0); return `<td class="${s < 0 ? 'neg' : 'pos'}">${num(s)}</td>`; }).join('')}</tr></table>
+    return `<h2>Ekonomi</h2><p class="mute">${esc(S.firm.name)}${S.firm.player ? `, ägs av ${esc(S.firm.player)}` : ''}</p><table><tr><th>kr</th>${L.map(l => `<th>${l.year}</th>`).join('')}</tr>${C.map(([k, n]) => `<tr><td>${n}</td>${L.map(l => `<td>${num(l[k] || 0)}</td>`).join('')}</tr>`).join('')}<tr class="sum"><td>Resultat</td>${L.map(l => { const s = C.reduce((a, [k]) => a + (l[k] || 0), 0); return `<td class="${s < 0 ? 'neg' : 'pos'}">${num(s)}</td>`; }).join('')}</tr></table>
     <h3>Lån</h3>${row('Skuld, 5 % ränta per år', kr(S.loan))}<div class="btns"><button data-a="loan">Låna 100 000</button><button data-a="repay" ${S.loan ? '' : 'disabled'}>Amortera 100 000</button></div>
     <h3>Levererat totalt</h3>${Object.entries(S.delivered).map(([c, n]) => row(cargo(c), `${num(n)} ${CARGO[c].unit}`)).join('') || '<p class="mute">Inget ännu.</p>'}`;
   },
   guide() {
     const F = S.flags, step = (ok, t) => `<li><span>${ok ? '<b class="pos">✓</b>' : '○'} ${t}</span></li>`;
-    return `<h2>Kom igång</h2><ol class="stops">${step(F.station >= 1, 'Bygg en hållplats vid ett skogsbruk eller en gruva')}${step(F.station >= 2, 'Bygg en till vid industrin som tar emot godset')}${step(F.road || F.rail, 'Dra en väg mellan hållplatserna')}${step(F.vehicle, 'Köp en lastbil och välj rutten')}${step(Object.keys(F).some(k => k.startsWith('d_')), 'Få betalt för första leveransen')}${step(F.d_virke || F.d_stal || F.d_mat || F.d_bransle, 'Frakta en förädlad vara vidare')}${step(F.d_varor, 'Leverera varor från en fabrik till en by')}</ol>
+    return `<h2>${S.firm.player ? `Välkommen, ${esc(S.firm.player)}` : 'Kom igång'}</h2><ol class="stops">${step(F.station >= 1, 'Bygg en hållplats vid ett skogsbruk eller en gruva')}${step(F.station >= 2, 'Bygg en till vid industrin som tar emot godset')}${step(F.road || F.rail, 'Dra en väg mellan hållplatserna')}${step(F.vehicle, 'Köp en lastbil och välj rutten')}${step(Object.keys(F).some(k => k.startsWith('d_')), 'Få betalt för första leveransen')}${step(F.d_virke || F.d_stal || F.d_mat || F.d_bransle, 'Frakta en förädlad vara vidare')}${step(F.d_varor, 'Leverera varor från en fabrik till en by')}</ol>
     <p class="mute">Klicka på en industri för att se vart godset ska. Längre sträckor ger mer betalt per ton.</p><h3>Vad blir till vad</h3>${Object.values(INDUSTRY).filter(d => d.recipe && d.n).map(d => `<p><b>${d.name}:</b> ${Object.keys(d.recipe.in).map(cargo).join(' + ')} → ${Object.keys(d.recipe.out).map(cargo).join('')}</p>`).join('')}
     <h3>Vad godset kostar</h3><p>Du köper godset när det lastas och får tillbaka priset plus frakt när det levereras. Dyrare gods ger mer betalt per ruta. Är kassan tom köps godset på kredit. Priserna gäller per ton.</p>
     <table><tr><th>Gods</th><th>Inköp</th><th>Frakt per ruta</th></tr>${Object.keys(CARGO).filter(c => CARGO[c].cost).sort((a, b) => CARGO[a].cost - CARGO[b].cost).map(c => `<tr><td>${cargo(c)}</td><td>${kr(CARGO[c].cost)}</td><td>${rate(CARGO[c].rate)}</td></tr>`).join('')}</table>
@@ -313,7 +314,7 @@ const V = {
     <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa. Då breder de ut sig, och med tiden kommer högre hus i centrum, med fler resenärer, mer post och tätare trafik. De växer helst mot hållplatser, industrier och vägar du byggt.</p><p>Hus i vägen kan rivas med verktyget Riv. Det är dyrt och orten tappar invånarna.</p>
     <p>Livsmedel och varor säljs i affärerna och bränsle på bensinstationerna. Hållplatsen måste ligga nära dem. Passagerare och post kan åka inom en by eller mellan byar.</p>
     <h3>Egna fabriker</h3><p>Verktyget Bygg fabrik placerar en egen fabrik eller bensinstation. Den kostar mycket, men varorna därifrån är gratis att hämta.</p>
-    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, H gör husen genomskinliga, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p><h3>Linjer och namn</h3><p>Fordon med samma stopp bildar en linje, som får namn efter sina ändstationer. Pennan på fordonets kort döper om fordonet.</p><h3>Spara</h3><p>Spelet sparas av sig självt varje månad. Under Meny kan du spara flera omgångar och ladda dem igen.</p>`;
+    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, H gör husen genomskinliga, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p><h3>Företaget</h3><p>Under Meny byter du namn på dig och företaget och väljer färg på fordon, stationer, egna fabriker och menyer.</p><h3>Linjer och namn</h3><p>Fordon med samma stopp bildar en linje, som får namn efter sina ändstationer. Pennan på fordonets kort döper om fordonet.</p><h3>Spara</h3><p>Spelet sparas av sig självt varje månad. Under Meny kan du spara flera omgångar och ladda dem igen.</p>`;
   },
   buy() {
     const b = buy, e = b.edit, m = sim.modelOf(b.model), wag = b.kind === 'rail', use = useful(), here = '<li class="here">Nytt stopp hamnar här</li>'; let h = `<h2>${e ? 'Ändra rutt' : 'Köp fordon'}</h2>`;
@@ -397,8 +398,25 @@ $('#money').onclick = () => show({ type: 'money' }); $('#menuBtn').onclick = () 
 const saved = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 let saveWarned = false, resume = 1; // farten när dialogen stängs
 function save() { if (!S) return; try { localStorage.setItem(KEY, serialize(S)); } catch { if (!saveWarned) toast('Det gick inte att spara i den här webbläsaren.'); saveWarned = true; } }
+// --- Spelaren och företaget ---
+let firm = cleanFirm(), touched = false; try { firm = cleanFirm(JSON.parse(localStorage.getItem('transporteria.firm'))); } catch { /* standardvärden */ }
+/** Färgar toppraden, menyerna, fordonen och byggnaderna. */
+function wear(f) {
+  firm = f; const r = document.documentElement.style; r.setProperty('--firm', f.color); r.setProperty('--firm-ink', inkOf(f.color)); r.setProperty('--firm-text', textOf(f.color));
+  $('.brand').textContent = f.name; $('.brand').title = f.player ? `${f.name}, ägs av ${f.player}` : f.name;
+  try { localStorage.setItem('transporteria.firm', JSON.stringify(f)); } catch { /* minns inte valet */ }
+  return R.theme(f.color);
+}
+const firmForm = () => `<h2>Du och ditt företag</h2><form class="form" id="fForm"><label>Ditt namn<input id="fPlayer" maxlength="${NAME_LEN}" autocomplete="off" value="${esc(firm.player)}"></label><label>Företagets namn<input id="fName" maxlength="${NAME_LEN}" autocomplete="off" placeholder="${FIRM_NAME}" value="${firm.name === FIRM_NAME ? '' : esc(firm.name)}"></label>
+  <fieldset class="wide swatches"><legend>Företagets färg</legend>${COLORS.map(([c, n]) => `<input type="radio" name="fColor" value="${c}" style="--c:${c}" title="${n}" aria-label="${n}" ${c === firm.color ? 'checked' : ''}>`).join('')}<label class="own">Egen färg<input type="color" id="fOwn" value="${firm.color}"></label></fieldset></form>`;
+/** Ändringarna gäller direkt, även i ett spel som är igång. */
+function bindFirm() {
+  const f = $('#fForm'); f.onsubmit = e => e.preventDefault();
+  f.oninput = e => { const t = e.target; if (t.type === 'color') f.querySelectorAll('[name=fColor]').forEach(r => { r.checked = r.value === t.value; }); if (t.type === 'radio') $('#fOwn').value = t.value; touched = true; wear(cleanFirm({ player: $('#fPlayer').value, name: $('#fName').value, color: $('#fOwn').value })); if (S) S.firm = firm; };
+  f.onchange = () => { if (S) { refresh(); save(); } };
+}
 function begin(world) {
-  S = R.S = world; R.rot = 0; acc = 0; buy = null; panel = null; R.floats = []; for (const q of ['#top', '#tools', '#mini']) $(q).hidden = false;
+  S = R.S = world; wear(S.firm); touched = false; R.rot = 0; acc = 0; buy = null; panel = null; R.floats = []; for (const q of ['#top', '#tools', '#mini']) $(q).hidden = false;
   const t = S.towns.reduce((a, b) => (Math.hypot(b.x - S.size / 2, b.y - S.size / 2) < Math.hypot(a.x - S.size / 2, a.y - S.size / 2) ? b : a)); R.center(S, t.y * S.size + t.x); R.cam.z = innerWidth < 760 ? 0.7 : 0.95; R.miniAt = -1e9;
   setTool('look'); setSpeed(1); hud(); show(S.flags.d_varor || innerWidth < 760 ? null : { type: 'guide' }); $('#dlg').close();
 }
@@ -406,7 +424,8 @@ function menu() {
   const d = $('#dlg'), has = saved(); hold();
   d.innerHTML = `<div class="sign"><h1>Transporteria</h1><p>Frakta råvaror, förädla dem och få byarna att växa.</p></div><div class="body">
   ${S ? '<div class="btns" style="margin:0 0 6px"><button class="pri" id="mGo">Fortsätt spela</button><button id="mSaves">Spara eller ladda</button></div><p class="mute">Spelet sparas också automatiskt varje månad i den här webbläsaren.</p>' : `<div class="btns" style="margin:0 0 6px">${has ? '<button class="pri" id="mLoad">Fortsätt senaste spelet</button>' : ''}<button id="mSaves">Ladda en sparad omgång</button></div>`}
-  <h2>${S || has ? 'Börja om i en ny värld' : 'Ny värld'}</h2><form class="form"><label class="wide">Världens namn (samma namn ger samma karta)<input id="mSeed" maxlength="40" autocomplete="off"></label>
+  ${firmForm()}
+  <h2>${S || has ? 'Börja om i en ny värld' : 'Ny värld'}</h2><form class="form" id="mWorld"><label class="wide">Världens namn (samma namn ger samma karta)<input id="mSeed" maxlength="40" autocomplete="off"></label>
   <label>Kartstorlek<select id="mSize">${[['Mycket liten', 64], ['Liten', 96], ['Mellan', 128], ['Stor', 176], ['Mycket stor', 224]].map(([n, z]) => `<option value="${z}" ${z === 128 ? 'selected' : ''}>${n} (${z} × ${z})</option>`).join('')}</select></label>
   <label>Startkapital<select id="mMoney"><option value="800000">800 000 kr (lätt)</option><option value="400000" selected>400 000 kr (normal)</option><option value="200000">200 000 kr (svår)</option></select></label>
   <p class="mute wide" id="mPlan" style="margin:0"></p>
@@ -414,10 +433,10 @@ function menu() {
   const plan = () => { const p = worldPlan(+$('#mSize').value), n = Object.values(p.industries).reduce((a, b) => a + b, 0); $('#mPlan').textContent = `Kartan får ${p.towns} orter och ${n} industrier. Orterna börjar med allt från några tiotal till över tusen invånare.`; };
   $('#mSize').onchange = plan; plan();
   $('#mSeed').value = 'Värld ' + (1000 + Math.floor(Math.random() * 9000));
-  d.querySelector('form').onsubmit = e => { e.preventDefault(); begin(createWorld({ seed: $('#mSeed').value.trim() || 'Transporteria', size: +$('#mSize').value, money: +$('#mMoney').value })); };
+  bindFirm(); $('#mWorld').onsubmit = e => { e.preventDefault(); begin(createWorld({ seed: $('#mSeed').value.trim() || 'Transporteria', size: +$('#mSize').value, money: +$('#mMoney').value, firm })); };
   if ($('#mGo')) $('#mGo').onclick = () => { d.close(); setSpeed(resume); };
   $('#mSaves').onclick = () => saves();
-  if ($('#mLoad')) $('#mLoad').onclick = () => { try { begin(deserialize(has)); } catch { toast('Det sparade spelet gick inte att läsa. Skapa en ny värld.'); } };
+  if ($('#mLoad')) $('#mLoad').onclick = () => { try { const W = deserialize(has); if (touched) W.firm = firm; begin(W); } catch { toast('Det sparade spelet gick inte att läsa. Skapa en ny värld.'); } };
   d.oncancel = e => { if (!S) e.preventDefault(); else setSpeed(resume); };
   if (!d.open) d.showModal();
 }
@@ -432,11 +451,11 @@ async function saves(msg = '', ask = null, typed = null) {
   ${ask ? `<div class="note" role="alert"><b>${esc(ask.title)}</b><br>${esc(ask.text)}<div class="btns"><button class="${ask.warn ? 'warn' : 'pri'}" id="sYes">${esc(ask.yes)}</button><button id="sNo">Avbryt</button></div></div>` : msg ? `<p class="note" role="status">${esc(msg)}</p>` : ''}
   ${broken ? '<p class="note bad">Webbläsaren tillåter inte sparade omgångar här. Du kan fortfarande spara till fil.</p>' : ''}
   ${S ? `<h2>Spara spelet</h2><form id="sForm"><label class="mute">Namn<input id="sName" maxlength="40" autocomplete="off" value="${esc(name)}"></label><div class="btns"><button class="pri" ${broken ? 'disabled' : ''}>Spara</button><button type="button" id="sFile">Spara till fil</button></div></form>` : ''}
-  <h2>Sparade omgångar</h2>${L.map(m => `<div class="slot"><span><b>${esc(m.name)}</b><small>${esc(m.date)}, ${kr(m.money)}, ${num(m.vehicles)} fordon<br>Sparad ${when(m.at)}</small></span><span class="btns"><button data-s="load" data-i="${esc(m.id)}">Ladda</button><button class="warn" data-s="del" data-i="${esc(m.id)}" aria-label="Ta bort ${esc(m.name)}">Ta bort</button></span></div>`).join('') || '<p class="mute">Inga ännu.</p>'}
+  <h2>Sparade omgångar</h2>${L.map(m => `<div class="slot"><span><b>${esc(m.name)}</b><small>${m.firm ? `${esc(m.firm)}<br>` : ''}${esc(m.date)}, ${kr(m.money)}, ${num(m.vehicles)} fordon<br>Sparad ${when(m.at)}</small></span><span class="btns"><button data-s="load" data-i="${esc(m.id)}">Ladda</button><button class="warn" data-s="del" data-i="${esc(m.id)}" aria-label="Ta bort ${esc(m.name)}">Ta bort</button></span></div>`).join('') || '<p class="mute">Inga ännu.</p>'}
   <p class="mute">Omgångarna ligger i den här webbläsaren. Spara till fil om du vill flytta ett spel till en annan dator.</p>
   <div class="btns"><button id="sOpen">Öppna fil</button><button id="sBack">Tillbaka</button></div><input type="file" id="sPick" accept=".json,application/json" hidden></div>`;
   const text = () => $('#sName')?.value.trim().slice(0, 40), again = (m, a) => saves(m, a, text()), fault = 'Det gick inte att läsa omgången.';
-  const store = async (id, n) => { const old = S.saveName; try { S.saveName = n; await writeSave({ id, name: n, at: Date.now(), date: gameDate(S), money: S.money, vehicles: S.vehicles.length }, serialize(S)); save(); await saves(`${n} är sparad.`); } catch { S.saveName = old; await again('Det gick inte att spara. Webbläsarens utrymme kan vara slut.'); } };
+  const store = async (id, n) => { const old = S.saveName; try { S.saveName = n; await writeSave({ id, name: n, at: Date.now(), firm: S.firm.name, date: gameDate(S), money: S.money, vehicles: S.vehicles.length }, serialize(S)); save(); await saves(`${n} är sparad.`); } catch { S.saveName = old; await again('Det gick inte att spara. Webbläsarens utrymme kan vara slut.'); } };
   const start = (W, title) => { const go = () => { begin(W); save(); }; if (stop) again('', { title, text: lose, yes: 'Ladda', run: go }); else go(); };
   if (ask) { $('#sYes').onclick = () => ask.run(); $('#sNo').onclick = () => again(); $('#sYes').focus(); $('#dlg').scrollTop = 0; }
   if (S) {
@@ -468,5 +487,5 @@ function frame(now) {
   if (now - uiAt > 250) { uiAt = now; hud(); autoCargo(); if (panel && !busy && document.activeElement?.tagName !== 'SELECT' && document.activeElement?.id !== 'nameIn') renderPanel(); }
   R.draw(S, ui, dt);
 }
-await bakeAll(); menu(); requestAnimationFrame(frame);
+await bakeAll(); await wear(firm); menu(); requestAnimationFrame(frame);
 window.transporteria = { get S() { return S; }, sim, R }; // för felsökning i konsolen

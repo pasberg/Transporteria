@@ -149,6 +149,9 @@ function birch(g, u, v, h, col) { if (LIST) { const p = at(u, v), k = TURN, n = 
   for (const [a, b, r, f] of [[0.09, 0.6, 0.25, 0.72], [-0.1, 0.62, 0.22, 0.95], [0.02, 0.78, 0.24, 1.04], [-0.07, 0.85, 0.14, 1.22]]) { g.fillStyle = shade(col, f); g.beginPath(); g.ellipse(x + h * a, y - h * b, h * r, h * r * 1.05, 0, 0, 7); g.fill(); }
 }
 
+// Företagets färg. OWN är på medan spelarens egna fabriker ritas.
+let THEME = '#1f5a9c', OWN = false;
+const own = c => (OWN ? THEME : c);
 const FALU = '#a63a26', WHITE = '#f3efe4', ROOF = '#54433d', TILEROOF = '#b5583a';
 const COT = [[FALU, ROOF], ['#e8c96f', TILEROOF], [FALU, TILEROOF], ['#dfe3dc', ROOF], ['#8fb0bd', ROOF], ['#c9d0a8', TILEROOF], ['#f0e9d8', TILEROOF], ['#7d8f7a', '#4a4745']];
 const BLOCK = ['#d9b98a', '#c98f6b', '#e4d9c1', '#b9c3b4', '#d6a08a', '#cbb7c0'], GLASS = '#54646e', SHOPCOL = ['#c8452f', '#27598f', '#3a7a4a', '#d99a2b'];
@@ -225,7 +228,7 @@ const lot = (l, f) => sprite(88, tall(l), 36, tall(l) - 38, g => scene(g, () => 
 const house = (l, v) => { const f = HOUSE[l][v % 3]; return lot(l, g => f(g, l < 3 ? COT[(v * 3 + l) % COT.length] : BLOCK[(v * 5 + l) % BLOCK.length], v)); };
 const shop = (l, v) => lot(l, g => SHOP[l](g, SHOPCOL[v], v));
 const church = v => lot(4, g => { const w = v ? '#d9b98a' : '#f2eee4'; flat(g, 0.02, 0.02, 0.98, 0.98, '#8fb05f'); box(g, 0.34, 0.32, 0.92, 0.68, 0, 18, w); windows(g, 0.34, 0.32, 0.92, 0.68, 3, 17, 1, 4, WHITE); gable(g, 0.34, 0.32, 0.92, 0.68, 18, 14, w, ROOF); box(g, 0.08, 0.34, 0.38, 0.66, 0, 38, w); windows(g, 0.08, 0.34, 0.38, 0.66, 24, 36, 1, 1, WHITE); hip(g, 0.08, 0.34, 0.38, 0.66, 38, 30, '#4f7468', 0.49); birch(g, 0.8, 0.88, 18, '#86ab50'); birch(g, 0.2, 0.9, 16, '#8db354'); });
-const pump = () => lot(2, g => { flat(g, 0.02, 0.02, 0.98, 0.98, '#a7a49c'); box(g, 0.08, 0.1, 0.5, 0.42, 0, 10, '#f0ece1', '#8b8a86'); shopfront(g, 0.08, 0.1, 0.5, 0.42, 9, '#c8452f', 3); for (const u of [0.42, 0.66]) { box(g, u, 0.66, u + 0.07, 0.76, 0, 7, '#c8452f'); } box(g, 0.58, 0.68, 0.61, 0.71, 0, 17, '#8f9496'); box(g, 0.28, 0.52, 0.92, 0.9, 17, 20, '#c8452f', '#f5f1e6'); if (PASS !== 1) spot(at(0.9, 0.16), 0.02, 35, () => { const [x, y] = iso(...at(0.9, 0.16)); g.fillStyle = '#55595c'; g.fillRect(x - 0.8, y - 26, 1.6, 26); g.fillStyle = '#c8452f'; g.beginPath(); g.roundRect(x - 5, y - 35, 10, 11, 2); g.fill(); g.fillStyle = '#fff'; g.fillRect(x - 3, y - 31, 6, 1.6); g.fillRect(x - 3, y - 28, 6, 1.6); }); });
+const pump = () => lot(2, g => { flat(g, 0.02, 0.02, 0.98, 0.98, '#a7a49c'); box(g, 0.08, 0.1, 0.5, 0.42, 0, 10, '#f0ece1', '#8b8a86'); shopfront(g, 0.08, 0.1, 0.5, 0.42, 9, own('#c8452f'), 3); for (const u of [0.42, 0.66]) { box(g, u, 0.66, u + 0.07, 0.76, 0, 7, own('#c8452f')); } box(g, 0.58, 0.68, 0.61, 0.71, 0, 17, '#8f9496'); box(g, 0.28, 0.52, 0.92, 0.9, 17, 20, own('#c8452f'), '#f5f1e6'); if (PASS !== 1) spot(at(0.9, 0.16), 0.02, 35, () => { const [x, y] = iso(...at(0.9, 0.16)); g.fillStyle = '#55595c'; g.fillRect(x - 0.8, y - 26, 1.6, 26); g.fillStyle = own('#c8452f'); g.beginPath(); g.roundRect(x - 5, y - 35, 10, 11, 2); g.fill(); g.fillStyle = '#fff'; g.fillRect(x - 3, y - 31, 6, 1.6); g.fillRect(x - 3, y - 28, 6, 1.6); }); });
 
 const chimney = (g, u, v, z, h, c = '#a8604a') => { cyl(g, u, v, 0.055, z, z + h, c, '#3a3432'); };
 const pile = (g, u, v, r, h, col) => { if (PASS === 1) return; const C = at(u, v), [x, y] = iso(...C), w = r * TW * 1.4; spot(C, r * 0.7, h, () => { poly(g, [[x - w, y], [x - w * 0.2, y - h], [x + w * 0.1, y + w * 0.4]], shade(col, 1.15)); poly(g, [[x + w * 0.1, y + w * 0.4], [x - w * 0.2, y - h], [x + w, y]], shade(col, 0.8)); }); };
@@ -236,11 +239,11 @@ const IND = { // rutmått 0..2
   skogsbruk(g) { flat(g, 0, 0, 2, 2, '#8fa65c'); for (const [a, b, h] of [[0.3, 0.3, 34], [0.8, 0.2, 28], [1.4, 0.25, 36], [1.8, 0.6, 30], [0.2, 0.9, 30], [0.25, 1.6, 26]]) spruce(g, a, b, h, '#2f6045'); box(g, 0.7, 0.75, 1.2, 1.15, 0, 9, FALU); gable(g, 0.7, 0.75, 1.2, 1.15, 9, 7, FALU, ROOF); for (let k = 0; k < 3; k++) box(g, 0.75, 1.42 + k * 0.13, 1.7, 1.53 + k * 0.13, 0, 6 + (k === 1 ? 4 : 0), '#a3713f', '#c39a63'); },
   bondgard(g) { flat(g, 0, 0, 2, 2, '#a5bb62'); for (let k = 0; k < 9; k++) flat(g, 0.05, 1.06 + k * 0.1, 1.95, 1.11 + k * 0.1, k % 2 ? '#d9b75a' : '#c9a748'); box(g, 0.2, 0.2, 1.1, 0.7, 0, 16, FALU); windows(g, 0.2, 0.2, 1.1, 0.7, 0, 15, 1, 4, WHITE); gable(g, 0.2, 0.2, 1.1, 0.7, 16, 13, FALU, ROOF); box(g, 1.35, 0.45, 1.75, 0.8, 0, 10, '#e9dfc4'); gable(g, 1.35, 0.45, 1.75, 0.8, 10, 8, '#e9dfc4', TILEROOF); cyl(g, 1.35, 0.2, 0.1, 0, 26, '#b9c0c2'); },
   oljekalla(g) { flat(g, 0, 0, 2, 2, '#9a917c'); for (const [a, b] of [[0.6, 0.6], [1.4, 1.2]]) { if (PASS === 1) continue; const [x, y] = iso(...at(a, b)); spot(at(a, b), 0.12, 26, () => { g.strokeStyle = '#33383c'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(x - 7, y); g.lineTo(x, y - 20); g.lineTo(x + 7, y); g.moveTo(x - 15, y - 14); g.lineTo(x + 14, y - 25); g.moveTo(x - 15, y - 14); g.lineTo(x - 15, y + 3); g.stroke(); g.fillStyle = '#c9622f'; g.fillRect(x + 10, y - 27, 7, 9); }); } cyl(g, 1.4, 0.4, 0.2, 0, 16, '#d8d3c4'); cyl(g, 0.5, 1.5, 0.2, 0, 16, '#d8d3c4'); },
-  stalverk(g) { flat(g, 0, 0, 2, 2, '#8a8680'); chimney(g, 0.3, 0.3, 0, 62); chimney(g, 0.65, 0.3, 0, 54); box(g, 0.15, 0.55, 1.2, 1.3, 0, 26, '#6d7982'); gable(g, 0.15, 0.55, 1.2, 1.3, 26, 9, '#6d7982', '#4a545c'); cyl(g, 1.55, 0.6, 0.22, 0, 40, '#8a4a36', '#e8843c'); box(g, 1.3, 1.1, 1.85, 1.75, 0, 14, '#9b5b43'); pile(g, 0.5, 1.65, 0.24, 9, '#a4563a'); },
-  sagverk(g) { flat(g, 0, 0, 2, 2, '#b6a680'); box(g, 0.15, 0.25, 1.35, 0.95, 0, 15, FALU); windows(g, 0.15, 0.25, 1.35, 0.95, 1, 14, 1, 5, WHITE); gable(g, 0.15, 0.25, 1.35, 0.95, 15, 10, FALU, ROOF); chimney(g, 1.65, 0.45, 0, 40); for (let k = 0; k < 3; k++) box(g, 0.2 + k * 0.55, 1.3, 0.62 + k * 0.55, 1.75, 0, 8 + k * 2, '#d9ab6c', '#ecc88f'); },
-  livsmedel(g) { flat(g, 0, 0, 2, 2, '#b8b39f'); for (const [a, b] of [[0.35, 0.35], [0.8, 0.35], [1.25, 0.35]]) cyl(g, a, b, 0.17, 0, 42, '#ddd6c2'); box(g, 0.2, 0.75, 1.75, 1.45, 0, 20, '#d8c08a', '#a99f86'); windows(g, 0.2, 0.75, 1.75, 1.45, 2, 20, 2, 6, '#5c6b73'); chimney(g, 1.6, 0.4, 0, 44); },
-  raffinaderi(g) { flat(g, 0, 0, 2, 2, '#969488'); cyl(g, 0.45, 0.45, 0.11, 0, 56, '#b8bec0'); cyl(g, 0.8, 0.4, 0.09, 0, 46, '#c9622f'); cyl(g, 1.1, 0.35, 0.08, 0, 60, '#b8bec0'); cyl(g, 1.6, 0.6, 0.25, 0, 18, '#e4e0d3'); cyl(g, 0.45, 1.45, 0.27, 0, 18, '#e4e0d3'); cyl(g, 1.45, 1.45, 0.27, 0, 18, '#e4e0d3'); box(g, 0.75, 0.9, 1.15, 1.3, 0, 13, '#7a868d'); },
-  fabrik(g) { flat(g, 0, 0, 2, 2, '#a5a198'); chimney(g, 0.3, 0.25, 0, 54); chimney(g, 0.6, 0.25, 0, 54); box(g, 0.15, 0.5, 1.85, 1.55, 0, 20, '#b06a4c', '#7f7a72'); windows(g, 0.15, 0.5, 1.85, 1.55, 3, 19, 1, 8, '#e9e2c4'); for (let k = 0; k < 4; k++) { const a = 0.15 + k * 0.425; const e = a + 0.425, B = '#b06a4c'; solid(g, [[[[a, 0.5, 20], [a, 1.55, 20], [a, 1.55, 31], [a, 0.5, 31]], '#dfe8ea'], [[[a, 1.55, 20], [e, 1.55, 20], [a, 1.55, 31]], B], [[[a, 0.5, 20], [e, 0.5, 20], [a, 0.5, 31]], B], [[[a, 0.5, 31], [e, 0.5, 20], [e, 1.55, 20], [a, 1.55, 31]], snowy('#77736e')]], 20, 31); } },
+  stalverk(g) { flat(g, 0, 0, 2, 2, '#8a8680'); chimney(g, 0.3, 0.3, 0, 62); chimney(g, 0.65, 0.3, 0, 54); box(g, 0.15, 0.55, 1.2, 1.3, 0, 26, own('#6d7982')); gable(g, 0.15, 0.55, 1.2, 1.3, 26, 9, own('#6d7982'), '#4a545c'); cyl(g, 1.55, 0.6, 0.22, 0, 40, '#8a4a36', '#e8843c'); box(g, 1.3, 1.1, 1.85, 1.75, 0, 14, own('#9b5b43')); pile(g, 0.5, 1.65, 0.24, 9, '#a4563a'); },
+  sagverk(g) { flat(g, 0, 0, 2, 2, '#b6a680'); box(g, 0.15, 0.25, 1.35, 0.95, 0, 15, own(FALU)); windows(g, 0.15, 0.25, 1.35, 0.95, 1, 14, 1, 5, WHITE); gable(g, 0.15, 0.25, 1.35, 0.95, 15, 10, own(FALU), ROOF); chimney(g, 1.65, 0.45, 0, 40); for (let k = 0; k < 3; k++) box(g, 0.2 + k * 0.55, 1.3, 0.62 + k * 0.55, 1.75, 0, 8 + k * 2, '#d9ab6c', '#ecc88f'); },
+  livsmedel(g) { flat(g, 0, 0, 2, 2, '#b8b39f'); for (const [a, b] of [[0.35, 0.35], [0.8, 0.35], [1.25, 0.35]]) cyl(g, a, b, 0.17, 0, 42, '#ddd6c2'); box(g, 0.2, 0.75, 1.75, 1.45, 0, 20, own('#d8c08a'), '#a99f86'); windows(g, 0.2, 0.75, 1.75, 1.45, 2, 20, 2, 6, '#5c6b73'); chimney(g, 1.6, 0.4, 0, 44); },
+  raffinaderi(g) { flat(g, 0, 0, 2, 2, '#969488'); cyl(g, 0.45, 0.45, 0.11, 0, 56, '#b8bec0'); cyl(g, 0.8, 0.4, 0.09, 0, 46, own('#c9622f')); cyl(g, 1.1, 0.35, 0.08, 0, 60, '#b8bec0'); cyl(g, 1.6, 0.6, 0.25, 0, 18, '#e4e0d3'); cyl(g, 0.45, 1.45, 0.27, 0, 18, '#e4e0d3', OWN ? THEME : undefined); cyl(g, 1.45, 1.45, 0.27, 0, 18, '#e4e0d3', OWN ? THEME : undefined); box(g, 0.75, 0.9, 1.15, 1.3, 0, 13, own('#7a868d')); },
+  fabrik(g) { flat(g, 0, 0, 2, 2, '#a5a198'); chimney(g, 0.3, 0.25, 0, 54); chimney(g, 0.6, 0.25, 0, 54); box(g, 0.15, 0.5, 1.85, 1.55, 0, 20, own('#b06a4c'), '#7f7a72'); windows(g, 0.15, 0.5, 1.85, 1.55, 3, 19, 1, 8, '#e9e2c4'); for (let k = 0; k < 4; k++) { const a = 0.15 + k * 0.425; const e = a + 0.425, B = own('#b06a4c'); solid(g, [[[[a, 0.5, 20], [a, 1.55, 20], [a, 1.55, 31], [a, 0.5, 31]], '#dfe8ea'], [[[a, 1.55, 20], [e, 1.55, 20], [a, 1.55, 31]], B], [[[a, 0.5, 20], [e, 0.5, 20], [a, 0.5, 31]], B], [[[a, 0.5, 31], [e, 0.5, 20], [e, 1.55, 20], [a, 1.55, 31]], snowy('#77736e')]], 20, 31); } },
 };
 export const SMOKE = { stalverk: [0.3, 0.3, 62], sagverk: [1.65, 0.45, 40], livsmedel: [1.6, 0.4, 44], raffinaderi: [1.1, 0.35, 60], fabrik: [0.6, 0.25, 54] };
 
@@ -297,13 +300,13 @@ function stationS(kind, m, lvl, main) {
       const roof = (b0, b1, col, z) => { for (const b of [b0 + 0.04, (b0 + b1) / 2, b1 - 0.07]) S(0.17, b, 0.195, b + 0.025, h, z, '#e8e4d8'); S(0.02, b0, 0.26, b1, z, z + 2.4, col); };
       S(0, 0, 0.27, 1, 0, h, stone); S(0.245, 0, 0.27, 1, h, h + 0.4, edge);
       if (lvl === 1) { // träperrong med en liten stuga
-        if (main) { S(0.03, 0.3, 0.19, 0.7, h, 12, FALU); S(0.01, 0.27, 0.22, 0.73, 12, 14.5, ROOF); } else { bench(0.25); lamp(0.72); }
+        if (main) { S(0.03, 0.3, 0.19, 0.7, h, 12, FALU); S(0.01, 0.27, 0.22, 0.73, 12, 14.5, THEME); } else { bench(0.25); lamp(0.72); }
       } else if (lvl === 2) { // stenperrong, stationshus i två våningar och skärmtak
-        if (main) { S(0.02, 0.1, 0.19, 0.9, h, 15, FALU); S(0, 0.07, 0.22, 0.93, 15, 17.5, ROOF); S(0.02, 0.3, 0.2, 0.7, 17.5, 27, '#b8452e'); S(0, 0.27, 0.23, 0.73, 27, 30, ROOF); } else { bench(0.14); bench(0.6); roof(0.06, 0.94, '#7d4a35', 15); }
+        if (main) { S(0.02, 0.1, 0.19, 0.9, h, 15, FALU); S(0, 0.07, 0.22, 0.93, 15, 17.5, THEME); S(0.02, 0.3, 0.2, 0.7, 17.5, 27, '#b8452e'); S(0, 0.27, 0.23, 0.73, 27, 30, THEME); } else { bench(0.14); bench(0.6); roof(0.06, 0.94, THEME, 15); }
       } else if (main) { // stor station med torn
-        S(0.01, 0.02, 0.2, 0.98, h, 22, '#d9b98a'); S(0, 0, 0.23, 1, 22, 24.5, '#4f7468'); S(0.02, 0.2, 0.2, 0.8, 24.5, 34, '#e4c79b'); S(0, 0.17, 0.23, 0.83, 34, 37, '#4f7468'); S(0.04, 0.4, 0.19, 0.6, 37, 54, '#efe2c6'); S(0.02, 0.37, 0.21, 0.63, 54, 57, '#4f7468'); S(0.08, 0.46, 0.15, 0.54, 57, 63, '#4f7468');
+        S(0.01, 0.02, 0.2, 0.98, h, 22, '#d9b98a'); S(0, 0, 0.23, 1, 22, 24.5, THEME); S(0.02, 0.2, 0.2, 0.8, 24.5, 34, '#e4c79b'); S(0, 0.17, 0.23, 0.83, 34, 37, THEME); S(0.04, 0.4, 0.19, 0.6, 37, 54, '#efe2c6'); S(0.02, 0.37, 0.21, 0.63, 54, 57, THEME); S(0.08, 0.46, 0.15, 0.54, 57, 63, THEME);
         const [x, y] = ns ? iso(0.19, 0.5, 47) : iso(0.5, 0.19, 47); g.fillStyle = '#fffdf2'; g.strokeStyle = '#2b2620'; g.lineWidth = 0.8; g.beginPath(); g.ellipse(x, y, 2.6, 3, 0, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, y); g.lineTo(x + 1.3, y + 0.6); g.stroke();
-      } else { S(0.02, 0, 0.05, 1, h, 14, '#a9c4cc'); bench(0.12); bench(0.42); bench(0.72); roof(0, 1, '#4f7468', 17); S(0.1, 0, 0.18, 1, 19.4, 21.5, '#bcd6dc'); }
+      } else { S(0.02, 0, 0.05, 1, h, 14, '#a9c4cc'); bench(0.12); bench(0.42); bench(0.72); roof(0, 1, THEME, 17); S(0.1, 0, 0.18, 1, 19.4, 21.5, '#bcd6dc'); }
     }),
     front: kind === 'rail' ? sprite(72, 74, 36, 32, g => {
       const S = (a, b, c, d, z0, z1, col, top) => (ns ? box(g, a, b, c, d, z0, z1, col, top) : box(g, b, a, d, c, z0, z1, col, top)), h = [2, 3, 4][lvl - 1];
@@ -315,10 +318,10 @@ function stationS(kind, m, lvl, main) {
 }
 function busStop(g, lvl) { // hörnen är fria oavsett hur vägen går
   const pole = (u, v) => { const [x, y] = iso(u, v); g.fillStyle = '#444'; g.fillRect(x - 0.6, y - 20, 1.3, 20); g.fillStyle = '#f0c93a'; g.beginPath(); g.arc(x, y - 21, 3.6, 0, 7); g.fill(); g.fillStyle = '#2b2620'; g.fillRect(x - 1.8, y - 21.6, 3.6, 1.3); };
-  const shelter = (u, v) => { box(g, u, v, u + 0.24, v + 0.24, 0, 1.5, '#d6d0c0'); box(g, u + 0.02, v + 0.02, u + 0.06, v + 0.22, 1.5, 13, '#8fb4c4'); box(g, u + 0.08, v + 0.06, u + 0.13, v + 0.2, 1.5, 4.5, '#7a5836'); box(g, u + 0.2, v + 0.2, u + 0.22, v + 0.22, 1.5, 13, '#e8e4d8'); box(g, u - 0.01, v - 0.01, u + 0.25, v + 0.25, 13, 15, '#27598f'); };
+  const shelter = (u, v) => { box(g, u, v, u + 0.24, v + 0.24, 0, 1.5, '#d6d0c0'); box(g, u + 0.02, v + 0.02, u + 0.06, v + 0.22, 1.5, 13, '#8fb4c4'); box(g, u + 0.08, v + 0.06, u + 0.13, v + 0.2, 1.5, 4.5, '#7a5836'); box(g, u + 0.2, v + 0.2, u + 0.22, v + 0.22, 1.5, 13, '#e8e4d8'); box(g, u - 0.01, v - 0.01, u + 0.25, v + 0.25, 13, 15, THEME); };
   if (lvl === 1) { box(g, 0.05, 0.05, 0.25, 0.25, 0, 1, '#b3a680'); box(g, 0.07, 0.08, 0.12, 0.22, 1, 3.6, '#7a5836'); pole(0.24, 0.14); return; } // stolpe och bänk
   if (lvl === 2) { shelter(0.03, 0.03); pole(0.31, 0.12); shelter(0.73, 0.03); return; } // två väntkurer
-  box(g, 0.02, 0.02, 0.28, 0.28, 0, 2, '#d6d0c0'); box(g, 0.03, 0.03, 0.25, 0.25, 2, 32, '#e8e0cc'); for (const z of [5, 14, 23]) box(g, 0.025, 0.025, 0.258, 0.258, z, z + 5, '#6f93a3'); box(g, 0.01, 0.01, 0.28, 0.28, 32, 35, '#27598f'); box(g, 0.1, 0.1, 0.18, 0.18, 35, 41, '#f0c93a'); // terminal
+  box(g, 0.02, 0.02, 0.28, 0.28, 0, 2, '#d6d0c0'); box(g, 0.03, 0.03, 0.25, 0.25, 2, 32, '#e8e0cc'); for (const z of [5, 14, 23]) box(g, 0.025, 0.025, 0.258, 0.258, z, z + 5, '#6f93a3'); box(g, 0.01, 0.01, 0.28, 0.28, 32, 35, THEME); box(g, 0.1, 0.1, 0.18, 0.18, 35, 41, '#f0c93a'); // terminal
   shelter(0.73, 0.03); shelter(0.03, 0.73); pole(0.33, 0.12); box(g, 0.74, 0.74, 0.97, 0.97, 0, 2.5, '#cfc8b4'); box(g, 0.77, 0.77, 0.94, 0.94, 2.5, 5.5, '#6f9a4e', '#7fae58');
 }
 
@@ -450,15 +453,26 @@ export function makeSprites() {
   P.found = many(2, w => { SNOW = !!w; const r = sprite(72, 54, 36, 17, g => box(g, 0.02, 0.02, 0.98, 0.98, 0, LV, '#a39c8c', '#b3ac9a')); SNOW = false; return r; });
   P.yard = Object.fromEntries(Object.keys(CARGO).map(c => [c, many(10, n => sprite(76, 62, 36, 26, g => scene(g, () => yard(g, c, n))))]));
   const bent = (b, f) => { BITS = b; const r = f(); BITS = 0; return r; };
-  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x)))); P.stS = memo((k, m, l, main) => stationS(k, m, l, main));
+  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x))));
   for (let m = 0; m < 16; m++) { // alla väg- och spårformer i förväg, så att arken är klara från start
     for (let b = 0; b < ([3, 6, 9, 12].includes(m) ? 4 : 1); b++) {
       for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl, b); P.roadS(m, true, false, sl, b); P.railS(m, false, false, sl, b); if (m === 5 || m === 10) P.railS(m, false, true, sl, b); }
       P.roadS(m, false, true, 0, b); P.railS(m, true, false, 0, b);
     }
-    for (let l = 1; l < 4; l++) { P.stS('road', m, l, true); P.stS('rail', m, l, true); P.stS('rail', m, l, false); }
   }
   return P;
+}
+/** Allt som har företagets färg, på egna ark så att det kan bytas ut mitt i spelet: hållplatser, stationer och egna fabriker. */
+export async function themed(color) {
+  const first = pages.length, stS = memo(stationS), ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
+  for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); stS('rail', m, l, true); stS('rail', m, l, false); }
+  for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
+    SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); SPAN = 2;
+    ind[w][q] = Object.fromEntries(['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik'].map(t => [t, sprite(160, 150, 74, 78, g => scene(g, () => IND[t](g)))]));
+  }
+  SNOW = false; TURN = 0; SPAN = 1; OWN = false; cy = SHEET;
+  const mine = pages.slice(first); await Promise.all(mine.map(bake)); for (const p of mine) if (p.full !== p.cv) p.cv.width = p.cv.height = 1;
+  return { stS, ind, pump: pump1, drop() { for (const p of mine) { pages.splice(pages.indexOf(p), 1); if (p.full !== p.cv) { p.full.close(); p.half.close(); } } } };
 }
 function memo(f) { const c = {}; return (...a) => (c[a.join()] ??= f(...a)); }
 

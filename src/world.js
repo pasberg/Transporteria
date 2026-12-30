@@ -1,6 +1,7 @@
 import { INDUSTRY, WATER, GRASS, FOREST, MOUNTAIN, SAND, FIELD, BOG, ROCK, HOUSE_POP } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import { townName } from './names.js';
+import { cleanFirm } from './firm.js';
 import { stationAt, Heap, growTown, refreshStations, upgradeSave, ensurePumps } from './sim.js';
 
 export const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
@@ -103,7 +104,7 @@ function mainland(S) { // största sammanhängande landmassan
   return best;
 }
 
-export function createWorld({ seed = 'transporteria', size = 128, money = 400000 } = {}) {
+export function createWorld({ seed = 'transporteria', size = 128, money = 400000, firm } = {}) {
   const N = size * size;
   const S = {
     v: 1, ver: 3, seed: String(seed), size, rs: hashSeed(seed), day: 0, money, loan: 0,
@@ -111,7 +112,7 @@ export function createWorld({ seed = 'transporteria', size = 128, money = 400000
     own: new Uint8Array(N), occ: new Uint8Array(N), sig: new Uint8Array(N), hgt: new Uint8Array((size + 1) ** 2),
     portal: new Uint8Array(N), tun: new Uint8Array(N), // portal: riktning in i berget + 1. tun: tunnel under rutan // own: 1 spelare, 2 by. occ: 1 hus, 2 industri. sig: signalens färdriktning + 1
     towns: [], industries: [], stations: [], vehicles: [], cars: [], lights: [], nextId: 1,
-    ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [],
+    ledger: [{ year: 1950 }], delivered: {}, flags: {}, netv: { road: 1, rail: 1 }, events: [], firm: cleanFirm(firm),
   };
   const h = fbm(S, size, 5, 5), f = fbm(S, size, 9, 4);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { // lägre mot kanterna => hav runt om
@@ -239,7 +240,7 @@ export function deserialize(str) {
   const S = JSON.parse(str);
   if (S.v !== 1) throw new Error('Okänd sparfilsversion');
   for (const k of ARR) S[k] = S[k] === undefined ? new Uint8Array(k === 'hgt' ? (S.size + 1) ** 2 : S.size * S.size) : Uint8Array.from(atob(S[k]), c => c.charCodeAt(0));
-  upgradeSave(S);
+  upgradeSave(S); S.firm = cleanFirm(S.firm);
   return S;
 }
 /** Läser en sparfil utifrån. Tecken som kan bli HTML tas bort, och kartans delar måste ha rätt storlek. */
