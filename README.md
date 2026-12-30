@@ -28,7 +28,8 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Tunnlar för väg och järnväg, och ett verktyg som planar ut mark.
 - Tågtrafik med signaler, köer, mötesspår och dubbelspår. Två tåg kan aldrig vara på samma spårsträcka.
 - Ekonomi med drift, underhåll och lån.
-- Sparas automatiskt i webbläsaren varje månad.
+- Fordon kan döpas om. Fordon med samma stopp bildar en linje med namn efter ändstationerna, och alla linjer finns i en lista.
+- Sparas automatiskt i webbläsaren varje månad. Flera omgångar kan sparas under egna namn, laddas igen och flyttas mellan datorer som filer.
 
 | Industri | Behöver | Tillverkar |
 |---|---|---|
@@ -58,6 +59,7 @@ Testerna kräver Node 22 eller senare:
 | `src/sim.js` | Spelregler, utan koppling till webbläsaren |
 | `src/names.js` | Ortnamn |
 | `src/sprites.js`, `src/render.js` | Grafik, helt ritad i kod |
+| `src/saves.js` | Sparade omgångar i webbläsarens databas |
 | `src/main.js` | Gränssnitt och spelloop |
 
 ## Kända begränsningar
@@ -65,4 +67,4 @@ Testerna kräver Node 22 eller senare:
 - Stationshusen ritas alltid bakom spåret, så att tågen syns hur kartan än är vriden.
 - Stationer har plats för hur många tåg som helst.
 - Spelet kan inte förloras. Går kassan på minus kommer bara en varning.
-- Sparat spel finns bara i den webbläsare där du spelat.
+- Sparade spel finns bara i den webbläsare där du spelat, om du inte sparar dem till fil.

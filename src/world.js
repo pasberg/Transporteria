@@ -242,4 +242,10 @@ export function deserialize(str) {
   upgradeSave(S);
   return S;
 }
+/** Läser en sparfil utifrån. Tecken som kan bli HTML tas bort, och kartans delar måste ha rätt storlek. */
+export function openFile(str) {
+  const S = deserialize(JSON.stringify(JSON.parse(str, (_, v) => (typeof v === 'string' ? v.replace(/[<>"]/g, '') : v)))), n = S.size * S.size;
+  if (!Number.isInteger(S.size) || !S.towns.length || !Number.isFinite(S.money) || ARR.some(k => S[k].length !== (k === 'hgt' ? (S.size + 1) ** 2 : n))) throw new Error('Trasig sparfil');
+  return S;
+}
 export const housePop = l => HOUSE_POP[l];

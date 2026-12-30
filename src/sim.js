@@ -520,6 +520,31 @@ export function checkRoute(S, kind, orders, cargos, drop = []) {
   }
   return w;
 }
+/** Första lediga numret, så att två fordon inte får samma namn när ett har sålts eller döpts om. */
+function freeName(S, base) { const used = new Set(S.vehicles.map(v => v.name)); let k = 1; while (used.has(`${base} ${k}`)) k++; return `${base} ${k}`; }
+export const NAME_MAX = 30;
+export function renameVehicle(v, name) { const n = String(name).replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim(); if (!n) return fail('Skriv ett namn.'); v.name = n; return { ok: true }; }
+
+// --- Linjer: alla fordon med samma stopp i samma ordning, oavsett vilket stopp de började vid ---
+const loop = o => { let n = o.length; while (n > 1 && o[n - 1] === o[0]) n--; return o.slice(0, n); };
+const spin = (o, k) => [...o.slice(k), ...o.slice(0, k)];
+export function lineKey(v) { const o = loop(v.orders); return o.length < 2 ? '' : v.kind + ':' + o.map((_, k) => spin(o, k).join()).sort()[0]; }
+/** Ändstationerna och stoppen däremellan. Kör linjen samma väg tillbaka är vändplatsen slutstation. */
+function ends(orders) {
+  const o = loop(orders), n = o.length, back = n % 2 ? null : o.map((_, k) => spin(o, k)).find(p => p.every((id, k) => id === p[(n - k) % n]));
+  const p = back ? back.slice(0, n / 2 + 1) : o; return [p[0], p[p.length - 1], p.slice(1, -1)];
+}
+export function lines(S) {
+  const by = new Map(), name = id => byId(S.stations, id).name;
+  for (const v of S.vehicles) { const key = lineKey(v); if (!key) continue; if (!by.has(key)) by.set(key, { key, kind: v.kind, orders: v.orders, vehicles: [] }); by.get(key).vehicles.push(v); }
+  const L = [...by.values()], short = l => { const [a, b] = ends(l.orders); return `${name(a)} – ${name(b)}`; }, used = new Set(), count = {};
+  for (const l of L) { const n = short(l); count[n] = (count[n] || 0) + 1; }
+  for (const l of L) { // fler linjer med samma ändar skiljs åt med stoppen på vägen
+    const n = short(l), via = ends(l.orders)[2]; const base = count[n] > 1 && via.length ? `${n} via ${[...new Set(via)].map(name).join(', ')}` : n;
+    l.name = base; for (let k = 2; used.has(l.name); k++) l.name = `${base} (${k})`; used.add(l.name);
+  }
+  return L;
+}
 export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   const m = modelOf(modelId);
   if (yearOf(S) < m.year) return fail('Modellen finns inte ännu.');
@@ -535,7 +560,7 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   }
   const s = byId(S.stations, orders[0]);
   const v = {
-    id: S.nextId++, model: modelId, kind: m.kind, name: `${m.name} ${S.vehicles.filter(x => x.model === modelId).length + 1}`,
+    id: S.nextId++, model: modelId, kind: m.kind, name: freeName(S, m.name),
     cargos: [...cargos], holds, orders: [...orders], drop: [...drop], jam: 0, held: '', cur: 0, full: !!full, state: 'load', arr: S.day, dwell: 0,
     trail: [...tilesOf(s)], path: null, p: 0, sp: 0, netv: -1, lost: false, stopped: false, clr: 0, pull: 99, since: 0, warned: false, price, year: 0, lastYear: 0,
   };
