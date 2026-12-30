@@ -5,6 +5,7 @@ import { listSaves, readSave, writeSave, removeSave } from './saves.js';
 import { COLORS, FIRM_NAME, NAME_LEN, cleanFirm, inkOf, textOf } from './firm.js';
 import { Renderer } from './render.js';
 import { bakeAll } from './sprites.js';
+import { Sound } from './sound.js';
 
 const $ = s => document.querySelector(s), KEY = 'transporteria.save.v1';
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -164,6 +165,11 @@ function glass(on = !R.glass) { R.glass = on; const b = $('#glassBtn'); b.classL
 function turn(k) { if (!S) return; R.rotate(S, k); hover = -1; updateHover(); }
 function grid(on = !R.grid) { R.grid = on; const b = $('#gridBtn'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); try { localStorage.setItem('transporteria.grid', on ? 1 : 0); } catch { /* minns inte valet */ } }
 $('#turnL').onclick = () => turn(1); $('#turnR').onclick = () => turn(-1); $('#gridBtn').onclick = () => grid(); $('#labelBtn').onclick = () => labels(); $('#glassBtn').onclick = () => glass();
+// --- Ljud ---
+const sound = new Sound();
+function soundOn(on = !sound.prefs.on) { sound.set({ on }); const b = $('#soundBtn'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+$('#soundBtn').onclick = () => soundOn(); soundOn(sound.prefs.on);
+for (const e of ['pointerup', 'click', 'keydown']) addEventListener(e, () => sound.wake(), true); document.addEventListener('visibilitychange', () => sound.wake());
 let labelPref = null; try { labelPref = localStorage.getItem('transporteria.labels'); } catch { /* standard: på */ } labels(labelPref !== '0');
 R.still = matchMedia('(prefers-reduced-motion:reduce)').matches; try { grid(localStorage.getItem('transporteria.grid') === '1'); } catch { /* standard: av */ }
 const keys = new Set();
@@ -173,7 +179,7 @@ addEventListener('keydown', e => {
   if (e.key === ' ') { e.preventDefault(); if (e.target.tagName === 'BUTTON') e.target.blur(); return setSpeed(speed ? 0 : lastSpeed); }
   const n = '1234567890'.indexOf(e.key); if (n >= 0 && !e.metaKey && !e.ctrlKey) return setTool(TOOLS[n][0]);
   if (e.key.toLowerCase() === 'p' && !e.metaKey && !e.ctrlKey) return setTool('level');
-  if (!e.metaKey && !e.ctrlKey && !e.repeat) { const k = e.key.toLowerCase(); if (k === 'q' || k === 'e') return turn(k === 'q' ? 1 : -1); if (k === 'g') return grid(); if (k === 't') return labels(); if (k === 'h') return glass(); if (k === 'r' && tool === 'stRail') { plat.dir ^= 1; updateHover(); return renderPanel(); } if (k === 'l') return show({ type: 'places' }); if (k === 'f') return setTool('fab'); }
+  if (!e.metaKey && !e.ctrlKey && !e.repeat) { const k = e.key.toLowerCase(); if (k === 'q' || k === 'e') return turn(k === 'q' ? 1 : -1); if (k === 'g') return grid(); if (k === 't') return labels(); if (k === 'h') return glass(); if (k === 'm') return soundOn(); if (k === 'r' && tool === 'stRail') { plat.dir ^= 1; updateHover(); return renderPanel(); } if (k === 'l') return show({ type: 'places' }); if (k === 'f') return setTool('fab'); }
   if (!e.metaKey && !e.ctrlKey) keys.add(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (e.key === ' ' && e.target.tagName === 'BUTTON') e.preventDefault(); keys.delete(e.key.toLowerCase()); });
@@ -325,7 +331,7 @@ const V = {
     <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa. Då breder de ut sig, och med tiden kommer högre hus i centrum, med fler resenärer, mer post och tätare trafik. De växer helst mot hållplatser, industrier och vägar du byggt.</p><p>Hus i vägen kan rivas med verktyget Riv. Det är dyrt och orten tappar invånarna.</p>
     <p>Livsmedel och varor säljs i affärerna och bränsle på bensinstationerna. Hållplatsen måste ligga nära dem. Passagerare och post kan åka inom en by eller mellan byar.</p>
     <h3>Egna fabriker</h3><p>Verktyget Bygg fabrik placerar en egen fabrik eller bensinstation. Den kostar mycket, men varorna därifrån är gratis att hämta.</p>
-    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, H gör husen genomskinliga, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p><h3>Företaget</h3><p>Under Meny byter du namn på dig och företaget och väljer färg på fordon, stationer, egna fabriker och menyer.</p><h3>Linjer och namn</h3><p>Fordon med samma stopp bildar en linje, som får namn efter sina ändstationer. Pennan på fordonets kort döper om fordonet.</p><h3>Spara</h3><p>Spelet sparas av sig självt varje månad. Under Meny kan du spara flera omgångar och ladda dem igen.</p>`;
+    <h3>Årstider</h3><p>Gårdarna ger mest på hösten och nästan inget på vintern. Skogsbruken ger mest på vintern. Folk reser mest på sommaren och skickar mest post på vintern. På vintern kör vägfordon långsammare.</p><h3>Styrning</h3><p class="mute">Dra eller använd WASD för att flytta kartan. Högerdra fungerar i alla verktyg. Rulla för att zooma. 1–9 och 0 väljer verktyg, P planar mark och F bygger fabrik. Q och E vrider kartan, G visar rutnät, T slår på och av etiketter, H gör husen genomskinliga, M slår på och av ljudet, L öppnar listan över orter och industrier, mellanslag pausar och Esc avbryter.</p><h3>Företaget</h3><p>Under Meny byter du namn på dig och företaget och väljer färg på fordon, stationer, egna fabriker och menyer.</p><h3>Ljud</h3><p>Zooma in för att höra trafiken, tågen och industrierna. Längre ut hörs bara vinden. Styrkan på ljud och musik ställer du in under Meny.</p><h3>Linjer och namn</h3><p>Fordon med samma stopp bildar en linje, som får namn efter sina ändstationer. Pennan på fordonets kort döper om fordonet.</p><h3>Spara</h3><p>Spelet sparas av sig självt varje månad. Under Meny kan du spara flera omgångar och ladda dem igen.</p>`;
   },
   buy() {
     const b = buy, e = b.edit, m = sim.modelOf(b.model), wag = b.kind === 'rail', use = useful(), here = '<li class="here">Nytt stopp hamnar här</li>'; let h = `<h2>${e ? 'Ändra rutt' : 'Köp fordon'}</h2>`;
@@ -439,6 +445,7 @@ function menu() {
   d.innerHTML = `<div class="sign"><h1>Transporteria</h1><p>Frakta råvaror, förädla dem och få byarna att växa.</p></div><div class="body">
   ${S ? '<div class="btns" style="margin:0 0 6px"><button class="pri" id="mGo">Fortsätt spela</button><button id="mSaves">Spara eller ladda</button></div><p class="mute">Spelet sparas också automatiskt varje månad i den här webbläsaren.</p>' : `<div class="btns" style="margin:0 0 6px">${has ? '<button class="pri" id="mLoad">Fortsätt senaste spelet</button>' : ''}<button id="mSaves">Ladda en sparad omgång</button></div>`}
   ${firmForm()}
+  <h2>Ljud</h2><form class="form" id="mSound"><label>Ljud från kartan<input type="range" id="mFx" min="0" max="100" value="${sound.prefs.fx}"></label><label>Musik<input type="range" id="mMusic" min="0" max="100" value="${sound.prefs.music}"></label></form>
   <h2>${S || has ? 'Börja om i en ny värld' : 'Ny värld'}</h2><form class="form" id="mWorld"><label class="wide">Världens namn (samma namn ger samma karta)<input id="mSeed" maxlength="40" autocomplete="off"></label>
   <label>Kartstorlek<select id="mSize">${[['Mycket liten', 64], ['Liten', 96], ['Mellan', 128], ['Stor', 176], ['Mycket stor', 224]].map(([n, z]) => `<option value="${z}" ${z === 128 ? 'selected' : ''}>${n} (${z} × ${z})</option>`).join('')}</select></label>
   <label>Startkapital<select id="mMoney"><option value="800000">800 000 kr (lätt)</option><option value="400000" selected>400 000 kr (normal)</option><option value="200000">200 000 kr (svår)</option></select></label>
@@ -447,6 +454,7 @@ function menu() {
   const plan = () => { const p = worldPlan(+$('#mSize').value), n = Object.values(p.industries).reduce((a, b) => a + b, 0); $('#mPlan').textContent = `Kartan får ${p.towns} orter och ${n} industrier. Orterna börjar med allt från några tiotal till över tusen invånare.`; };
   $('#mSize').onchange = plan; plan();
   $('#mSeed').value = 'Värld ' + (1000 + Math.floor(Math.random() * 9000));
+  $('#mSound').onsubmit = e => e.preventDefault(); $('#mSound').oninput = () => { sound.set({ fx: +$('#mFx').value, music: +$('#mMusic').value }); if (!sound.prefs.on) soundOn(true); };
   bindFirm(); $('#mWorld').onsubmit = e => { e.preventDefault(); begin(createWorld({ seed: $('#mSeed').value.trim() || 'Transporteria', size: +$('#mSize').value, money: +$('#mMoney').value, firm })); };
   if ($('#mGo')) $('#mGo').onclick = () => { d.close(); setSpeed(resume); };
   $('#mSaves').onclick = () => saves();
@@ -499,7 +507,7 @@ function frame(now) {
   if (K('a', 'arrowleft')) R.cam.x -= p; if (K('d', 'arrowright')) R.cam.x += p; if (K('w', 'arrowup')) R.cam.y -= p; if (K('s', 'arrowdown')) R.cam.y += p;
   if (follow && panel?.type === 'vehicle') { const v = sim.byId(S.vehicles, panel.id), q = v && R.pose(S, v); if (q) R.follow(q); }
   if (now - uiAt > 250) { uiAt = now; hud(); autoCargo(); if (panel && !busy && document.activeElement?.tagName !== 'SELECT' && document.activeElement?.id !== 'nameIn') renderPanel(); }
-  R.draw(S, ui, dt);
+  R.draw(S, ui, dt); sound.update(S, R, speed > 0, now);
 }
 await bakeAll(); await wear(firm); menu(); requestAnimationFrame(frame);
-window.transporteria = { get S() { return S; }, sim, R }; // för felsökning i konsolen
+window.transporteria = { get S() { return S; }, sim, R, sound }; // för felsökning i konsolen

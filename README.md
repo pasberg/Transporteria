@@ -33,6 +33,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Ekonomi med drift, underhåll och lån.
 - Eget namn, företagsnamn och en valfri företagsfärg på fordon, stationer, egna fabriker, toppraden och menyerna. De väljs när spelet startar och kan ändras under Meny.
 - Fordon kan döpas om. Fordon med samma stopp bildar en linje med namn efter ändstationerna, och alla linjer finns i en lista.
+- Ljud från trafik, tåg och industrier som följer det som syns i bild. Längre ut hörs bara vind. En lugn musikslinga spelas i bakgrunden. Allt räknas fram i webbläsaren, utan ljudfiler, och styrkan ställs in under Meny.
 - Sparas automatiskt i webbläsaren varje månad. Flera omgångar kan sparas under egna namn, laddas igen och flyttas mellan datorer som filer.
 
 | Industri | Behöver | Tillverkar |

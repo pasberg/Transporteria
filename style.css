@@ -59,4 +59,6 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
 .slot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.slot small{display:block;color:var(--mute)}.slot>span:first-child{min-width:0;overflow-wrap:anywhere}.slot .btns{margin:0;flex:none}.veh>span:first-child{min-width:0;overflow-wrap:anywhere}.veh>span:last-child:not(:first-child){flex:none}
 .swatches{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}.swatches legend{padding:0;margin-bottom:5px;color:var(--mute);font-size:13px}
 .swatches input[type=radio]{appearance:none;width:32px;height:32px;margin:0;padding:0;border:0;border-radius:50%;background:var(--c);cursor:pointer}.swatches input[type=radio]:checked{box-shadow:0 0 0 3px var(--paper),0 0 0 5px var(--ink)}
-.form .own{display:flex;align-items:center;gap:7px}.own input{width:44px;height:32px;padding:2px;margin:0;cursor:pointer}
+.form .own{display:flex;align-items:center;gap:7px}.form input[type=range]{padding:0;height:28px;accent-color:var(--firm);cursor:pointer}
+.own input{width:44px;height:32px;padding:2px;margin:0;cursor:pointer}
+@media (max-width:920px){.brand,#season{display:none}#top{gap:9px}#money,#date{white-space:nowrap}}
