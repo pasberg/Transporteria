@@ -316,8 +316,17 @@ function within(S, tiles, r) {
   const n = S.size, a = tiles[0], b = tiles[tiles.length - 1], x0 = Math.min(a % n, b % n) - r, x1 = Math.max(a % n, b % n) + r, y0 = (Math.min(a, b) / n | 0) - r, y1 = (Math.max(a, b) / n | 0) + r;
   return (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 }
-export function catchment(S, kind, i, lvl = 1, tiles = [i]) {
-  const near = within(S, tiles, RADIUS[kind][lvl - 1]);
+/** Resenav: en station och en hållplats som ligger kant i kant eller hörn i hörn delar på allt. Ger dem som en station på rutorna hör ihop med, även via varandra. */
+export function hubOf(S, kind, tiles, self = null) {
+  const out = [], q = [{ kind, tiles }];
+  for (const a of q) { const near = within(S, a.tiles, 1); for (const o of S.stations) if (o !== self && o.kind !== a.kind && !out.includes(o) && tilesOf(o).some(i => near(i % S.size, i / S.size | 0))) { out.push(o); q.push({ kind: o.kind, tiles: tilesOf(o) }); } }
+  return out;
+}
+/** Stationen själv och resten av navet. */
+export const hubMates = (S, s) => [s, ...(s.hub || []).map(id => byId(S.stations, id)).filter(Boolean)];
+/** hub är andra stationer vars räckvidd räknas med. */
+export function catchment(S, kind, i, lvl = 1, tiles = [i], hub = []) {
+  const all = [within(S, tiles, RADIUS[kind][lvl - 1]), ...hub.map(o => within(S, tilesOf(o), radiusOf(o)))], near = (x, y) => all.some(f => f(x, y));
   const inds = S.industries.filter(o => { const e = sizeOfIndustry(o) - 1; return near(o.x, o.y) || near(o.x + e, o.y) || near(o.x, o.y + e) || near(o.x + e, o.y + e); });
   let pop = 0, houses = 0, shops = 0, shopTown = 0; const towns = [];
   for (const t of S.towns) { let n = 0; for (const h of t.houses) if (near(h.i % S.size, h.i / S.size | 0)) { n++; pop += HOUSE_POP[h.l]; if (h.s === 1) { shops++; shopTown ||= t.id; } } if (n) { houses += n; towns.push({ id: t.id, n }); } }
@@ -332,12 +341,12 @@ export function catchment(S, kind, i, lvl = 1, tiles = [i]) {
 export function refreshStations(S) {
   const cover = new Map();
   const sz = S.size, area = new Map(S.stations.map(s => [s, within(S, tilesOf(s), radiusOf(s))])), covers = (s, i) => area.get(s)(i % sz, i / sz | 0);
-  for (const s of S.stations) { s.cat = catchment(S, s.kind, s.i, s.lvl, tilesOf(s)); s.share = 0; }
+  for (const s of S.stations) { const hub = hubOf(S, s.kind, tilesOf(s), s); s.hub = hub.map(o => o.id); s.cat = catchment(S, s.kind, s.i, s.lvl, tilesOf(s), hub); s.share = 0; }
   if (S.stations.length) for (const t of S.towns) for (const h of t.houses) {
     const c = S.stations.filter(s => covers(s, h.i));
     for (const s of c) s.share += HOUSE_POP[h.l] / c.length; // invånarna delas mellan överlappande hållplatser
   }
-  for (const s of S.stations) s.links = S.stations.filter(o => o !== s && Math.abs(o.i % sz - s.i % sz) <= LINK_RADIUS && Math.abs((o.i / sz | 0) - (s.i / sz | 0)) <= LINK_RADIUS).map(o => o.id);
+  for (const s of S.stations) s.links = S.stations.filter(o => o !== s && (s.hub.includes(o.id) || Math.abs(o.i % sz - s.i % sz) <= LINK_RADIUS && Math.abs((o.i / sz | 0) - (s.i / sz | 0)) <= LINK_RADIUS)).map(o => o.id);
   refreshDrops(S);
   return cover;
 }
@@ -346,14 +355,14 @@ function refreshDrops(S) { // vilka sorter som lastas om vid eller intill varje 
   for (const s of S.stations) { const near = [s.id, ...(s.links || [])], c = new Set(); for (const v of S.vehicles) if (v.drop.some(id => near.includes(id))) for (const h of v.holds) c.add(h.c); s.xin = [...c]; }
 }
 const lotsNear = (S, s, c) => [s, ...(s.links || []).map(id => byId(S.stations, id))].flatMap(o => (o ? o.lots.filter(l => l.c === c && l.n > 0) : []));
-/** Allt som kan hämtas vid stationen, även omlastat gods. */
-/** Det som väntar vid en hållplats, som på hållplatskortet: resande, post, industrins lager inom räckhåll och omlastat gods. */
+/** Det som väntar vid en hållplats, som på hållplatskortet: resande, post, industrins lager inom räckhåll och omlastat gods. Ett nav räknas som en enda hållplats. */
 export function waitingAt(S, s) {
-  const n = {}; for (const c of s.cat.supply) n[c] = c === 'pass' || c === 'post' ? Math.floor(s.wait[c]) : 0;
+  const n = {}, H = hubMates(S, s); for (const c of s.cat.supply) n[c] = c === 'pass' || c === 'post' ? Math.floor(H.reduce((a, o) => a + o.wait[c], 0)) : 0;
   for (const id of s.cat.inds) { const o = byId(S.industries, id); if (o) for (const c in o.stock) if (c in n) n[c] += Math.floor(o.stock[c]); }
-  for (const l of s.lots) if (l.n >= 1) n[l.c] = (n[l.c] || 0) + Math.floor(l.n);
+  for (const o of H) for (const l of o.lots) if (l.n >= 1) n[l.c] = (n[l.c] || 0) + Math.floor(l.n);
   return Object.entries(n);
 }
+/** Allt som kan hämtas vid stationen, även omlastat gods. */
 export const supplyOf = (S, s) => [...new Set([...s.cat.supply, ...(s.xin || []), ...[s, ...(s.links || []).map(id => byId(S.stations, id))].flatMap(o => (o ? o.lots.filter(l => l.n >= 0.5).map(l => l.c) : []))])];
 export const transferStock = (S, s, c) => lotsNear(S, s, c).reduce((a, l) => a + l.n, 0);
 /** Lägger av så mycket som får plats. Betalningen kommer först när godset når sin mottagare. */
@@ -652,16 +661,20 @@ function load(S, v, s, dt) {
   let done = true; const drop = v.drop.includes(s.id);
   for (const h of v.holds) {
     if (drop && h.n && h.src !== s.id) { dropOff(S, v, s, h); if (h.n) done = false; continue; }
-    const direct = s.cat.supply.includes(h.c), lots = !drop && !direct ? lotsNear(S, s, h.c) : [];
+    const direct = s.cat.supply.includes(h.c), lots = drop ? [] : lotsNear(S, s, h.c);
     if (h.n >= h.cap || (h.n && h.src !== s.id) || !(direct || lots.length || (!drop && s.xin?.includes(h.c)))) continue;
     if (!v.orders.some(id => id !== s.id && (v.drop.includes(id) || byId(S.stations, id)?.cat.accept.includes(h.c)))) continue;
     if (queued(S, v, s, h.c)) { if (v.full || v.dwell < 2) done = false; continue; }
     let want = Math.min(h.cap - h.n, h.cap * dt / 1.5), got = 0;
-    if (h.c === 'pass' || h.c === 'post') { got = Math.min(want, s.wait[h.c]); s.wait[h.c] -= got; }
-    else for (const o of sources(S, s, h.c)) { const g = Math.min(want - got, o.stock[h.c] || 0); o.stock[h.c] = (o.stock[h.c] || 0) - g; o.moved += g; got += g; if (g > 0) { const kr = g * unitCost(o, h.c); if (kr) book(S, 'inkop', -kr); v.year -= kr; } } // godset köps av industrin
-    const z = S.size, had = h.n; let fx = 0, fy = 0, dd = 0;
+    const z = S.size, had = h.n, old = had && h.lot; let fx = 0, fy = 0, dd = 0; // omlastat gods går först, så att det inte blir stående
     for (const l of lots) { const g = Math.min(want - got, l.n); if (g <= 0) continue; const paid = l.paid * g / l.n; l.n -= g; l.paid -= paid; h.paid += paid; fx += g * (l.from % z); fy += g * (l.from / z | 0); dd += g * l.day; got += g; }
-    if (lots.length && got > 0) { const t = had + got; h.from = Math.round((had * ((h.from ?? 0) / z | 0) + fy) / t) * z + Math.round((had * ((h.from ?? 0) % z) + fx) / t); h.day = (had * h.day + dd) / t; h.lot = true; }
+    const moved = got;
+    if (h.c === 'pass' || h.c === 'post') for (const o of hubMates(S, s)) { const g = Math.min(want - got, o.wait[h.c]); o.wait[h.c] -= g; got += g; }
+    else for (const o of sources(S, s, h.c)) { const g = Math.min(want - got, o.stock[h.c] || 0); o.stock[h.c] = (o.stock[h.c] || 0) - g; o.moved += g; got += g; if (g > 0) { const kr = g * unitCost(o, h.c); if (kr) book(S, 'inkop', -kr); v.year -= kr; } } // godset köps av industrin
+    if (got > 0 && (moved > 0 || old)) { // väg ihop varifrån lasten kommer och hur länge den varit på väg
+      const t = had + got, here = got - moved, f = had ? h.from : s.i; h.day = (had * (old ? h.day : S.day) + here * S.day + dd) / t; h.lot = true;
+      h.from = Math.round((had * (f / z | 0) + here * (s.i / z | 0) + fy) / t) * z + Math.round((had * (f % z) + here * (s.i % z) + fx) / t);
+    }
     else if (got > 0) { h.from = s.i; h.lot = false; }
     if (got > 0) { h.n = Math.min(h.cap, h.n + got); if (h.cap - h.n < 1e-6) h.n = h.cap; h.src = s.id; }
     if (h.n < h.cap && (v.full || v.dwell < 2)) done = false;

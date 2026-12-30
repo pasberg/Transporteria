@@ -318,7 +318,7 @@ export class Renderer {
   overlay(S, ui, g) {
     const n = S.size, H = (x, y) => this.proj(x, y, S.hgt[y * (n + 1) + x] * LV), T = (i, col) => { const x = i % n, y = i / n | 0; poly(g, [H(x, y), H(x + 1, y), H(x + 1, y + 1), H(x, y + 1)], col); };
     const area = (R, r, fill, line) => { const L = R.tiles || [R.i], X = L.map(i => i % n), Y = L.map(i => i / n | 0), a = Math.max(0, Math.min(...X) - r), b = Math.max(0, Math.min(...Y) - r), e = Math.min(n, Math.max(...X) + r + 1), f = Math.min(n, Math.max(...Y) + r + 1), pts = []; for (let k = a; k < e; k++) pts.push(H(k, b)); for (let k = b; k < f; k++) pts.push(H(e, k)); for (let k = e; k > a; k--) pts.push(H(k, f)); for (let k = f; k > b; k--) pts.push(H(a, k)); for (let q = b; q < f; q++) for (let k = a; k < e; k++) T(q * n + k, fill); poly(g, pts, 'rgba(0,0,0,0)'); g.strokeStyle = line; g.lineWidth = 2; g.stroke(); };
-    if (ui.radius) area(ui.radius, RADIUS[ui.radius.kind][(ui.radius.lvl || 1) - 1], 'rgba(255,240,180,.24)', '#fff3c4');
+    if (ui.radius) area(ui.radius, RADIUS[ui.radius.kind][(ui.radius.lvl || 1) - 1], 'rgba(255,240,180,.24)', '#fff3c4'); for (const m of ui.radius?.more || []) area(m, RADIUS[m.kind][(m.lvl || 1) - 1], 'rgba(255,240,180,.16)', '#fff3c4');
     if (ui.tunnels) S.tun.forEach((t, i) => { if (t) T(i, 'rgba(40,30,60,.45)'); });
     if (ui.preview) for (const i of ui.preview.tiles) T(i, ui.preview.ok ? 'rgba(255,214,79,.75)' : 'rgba(200,50,30,.6)');
     if (ui.hover >= 0) { T(ui.hover, ui.bad ? 'rgba(200,50,30,.5)' : 'rgba(255,255,255,.28)'); }
@@ -350,10 +350,14 @@ export class Renderer {
     };
     const L = this.labelsOn !== false;
     if (L && z > 0.55) for (const o of S.industries) if (o.yard !== undefined) { const c = outOf(o), n = Math.floor(o.stock[c] || 0), [x, y] = this.toScreen(o.yard % S.size + 0.5, (o.yard / S.size | 0) + 0.5, 22); chip(x, y, CARGO[c].color, `${n}/${STOCK_MAX}`, n >= STOCK_MAX); }
-    if (L && z > 0.55) for (const s of S.stations) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); if (x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
+    const spot = s => { // ett nav har skyltarna staplade på ett ställe, med en gemensam ruta för det som väntar
+      const H = [s, ...(s.hub || []).map(id => S.stations.find(o => o.id === id)).filter(Boolean)].sort((a, b) => a.id - b.id), P = H.map(o => this.toScreen(o.i % S.size + 0.5, (o.i / S.size | 0) + 0.5, 34)), m = k => P.reduce((a, p) => a + p[k], 0) / P.length;
+      return [m(0), m(1), H.length - 1 - H.indexOf(s)];
+    };
+    if (L && z > 0.55) for (const s of S.stations) { const [x, y, up] = spot(s); if (!up && x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
     if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? this.color : 'rgba(250,245,230,.93)', o.own ? inkOf(this.color) : '#3a342b', 11); }
     const marks = ui.marks || [];
-    for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y] = this.toScreen(s.i % S.size + 0.5, (s.i / S.size | 0) + 0.5, 34); const k = marks.indexOf(s.id); sign(x, y, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
+    for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y, up] = spot(s), k = marks.indexOf(s.id); sign(x, y - up * 19, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
     if (L && z > 0.5) { // fordonsskyltar följer med. Står flera på samma ställe staplas de
       const put = []; for (const v of S.vehicles) {
         const p = this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
