@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, serialize, deserialize, openFile } from '../src/world.js';
 import * as sim from '../src/sim.js';
-import { close } from '../src/rivals.js';
+import { close, GRIT } from '../src/rivals.js';
 import { LEVELS } from '../src/data.js';
 
 const run = (S, days, f) => { const e = S.day + days; while (S.day < e) { sim.tick(S); f?.(); S.events = []; } return S; };
@@ -90,4 +90,13 @@ test('mötesspår kan byggas förbi en motspelares korsande spår', () => {
 test('motspelare med pengar bygger järnväg på egna spår och lämnar spelarens i fred', () => {
   const S = createWorld({ seed: 'b', size: 128, diff: 'svar', rivals: 1 }), r = S.rivals[0]; r.money = 4e6; const n = 128; for (let k = 0; k < 20 * 900 && !r.lines.some(l => l.rail); k++) { sim.tick(S); S.events = []; }
   const l = r.lines.find(q => q.rail); assert.ok(l, 'har byggt järnväg'); const v = S.vehicles.find(q => q.id === l.cars[0]), m = S.money; assert.equal(v.kind, 'rail'); assert.ok(S.rail.every((q, i) => !q || sim.railCo(S, i) === r.id)); run(S, 200); assert.ok(!v.lost && v.holds && S.money === m); assert.ok(r.ledger.some(q => q.frakt > 0));
+});
+
+test('motspelarna har samma ekonomi som spelaren på alla nivåer, även i äldre sparfiler', () => {
+  for (const diff of ['latt', 'normal', 'svar']) {
+    const S = createWorld({ seed: 'x', size: 64, diff, rivals: 2 }), all = f => [f(), ...S.rivals.map(r => sim.as(S, r, f))], same = L => assert.equal(new Set(L).size, 1, `${diff}: ${L}`);
+    same(all(() => S.money)); same(all(() => sim.payment(S, 'olja', 100, 0, 40, 0))); same(all(() => sim.buildCost(S, 1000))); same(all(() => sim.runCost(S, 1000))); same(all(() => sim.serviceCost(S, { price: 100000 })));
+    S.rivals[0].diff = 'latt'; assert.ok(deserialize(serialize(S)).rivals.every(r => r.diff === diff));
+  }
+  assert.ok(GRIT.latt.pause > GRIT.normal.pause && GRIT.normal.pause > GRIT.svar.pause && GRIT.latt.fleet < GRIT.normal.fleet && GRIT.normal.fleet < GRIT.svar.fleet);
 });

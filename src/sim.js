@@ -903,7 +903,7 @@ export function upgradeSave(S) {
       while (wagonsAt(s) < need) { const p = planExtend(S, s); if (!p.ok) break; setTiles(S, s, p.tiles); }
     }
   }
-  S.rivals ??= [];
+  S.rivals ??= []; for (const r of S.rivals) r.diff = S.diff; // alla bolag har samma ekonomi
   const renamed = (S.ver || 1) < 4; S.depots ??= [];
   if ((S.ver || 1) < 5) { // fordon från tiden före depåerna får minst ett halvår på sig, utspritt så att inte alla åker samtidigt
     S.vehicles.forEach((v, k) => { v.svc ??= S.day + 180 + k * 53 % 185; v.svcAt ??= 0; });

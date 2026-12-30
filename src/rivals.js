@@ -1,5 +1,5 @@
 // Motspelarna: upp till tre datorstyrda bolag med egen kassa. De kör på väg och järnväg, efter samma regler och priser som spelaren (se as i sim.js).
-import { CARGO, INDUSTRY, MODELS, PRICE, LEVELS, TRIPS, HOUSE_POP, RADIUS, WAGON, TILE_WAGONS, sizeOfIndustry } from './data.js';
+import { CARGO, INDUSTRY, MODELS, PRICE, levelOf, TRIPS, HOUSE_POP, RADIUS, WAGON, TILE_WAGONS, sizeOfIndustry } from './data.js';
 import { COLORS } from './firm.js';
 import { hashSeed, randInt } from './rng.js';
 import { neighbor } from './world.js';
@@ -7,8 +7,10 @@ import * as sim from './sim.js';
 
 export const RIVAL_MAX = 3;
 const NAMES = ['Lindqvist & Söner', 'Rasks Åkeri', 'Ekmans Frakt', 'Snälltrafik', 'Vinge Transport', 'Klövertrafik', 'Kvicktur', 'Bergströms Last'];
-// Motståndet följer spelarens nivå: på Lätt har motspelarna Svår ekonomi och tvärtom. pause är dagar mellan nya linjer, fleet flest fordon.
-export const GRIT = { latt: { diff: 'svar', pause: 75, fleet: 25 }, normal: { diff: 'normal', pause: 45, fleet: 45 }, svar: { diff: 'latt', pause: 25, fleet: 70 } };
+// Alla bolag har samma ekonomi som spelaren. Nivån styr bara hur snabbt motspelarna bygger ut: pause är dagar mellan nya linjer, fleet flest fordon.
+export const GRIT = { latt: { pause: 110, fleet: 16 }, normal: { pause: 45, fleet: 45 }, svar: { pause: 25, fleet: 70 } };
+export const SHARE = [1, 1, 0.75, 0.6]; // takten för vart och ett av 1, 2 eller 3 bolag
+const grit = S => { const g = GRIT[S.diff] || GRIT.latt, k = SHARE[S.rivals.filter(r => !r.closed).length] || 1; return { pause: g.pause / k, fleet: Math.round(g.fleet * k) }; };
 export const STYLES = { gods: 'Mest gods', folk: 'Mest passagerare och post', allt: 'Lite av varje' };
 const isFolk = c => c === 'pass' || c === 'post';
 const apart = (a, b) => [1, 3, 5].reduce((s, k) => s + Math.abs(parseInt(a.slice(k, k + 2), 16) - parseInt(b.slice(k, k + 2), 16)), 0);
@@ -17,17 +19,17 @@ const at = (S, o) => o.y * S.size + o.x;
 
 /** Grundar bolagen. Egen slumpserie, så att kartan blir densamma med och utan motspelare. */
 export function addRivals(S, count) {
-  const R = { rs: hashSeed(S.seed + '/bolag') }, pull = L => L.splice(randInt(R, L.length), 1)[0], names = [...NAMES], used = [S.firm.color], homes = [], styles = Object.keys(STYLES), g = GRIT[S.diff] || GRIT.latt;
+  const R = { rs: hashSeed(S.seed + '/bolag') }, pull = L => L.splice(randInt(R, L.length), 1)[0], names = [...NAMES], used = [S.firm.color], homes = [], styles = Object.keys(STYLES);
   for (let id = 1; id <= Math.min(RIVAL_MAX, count); id++) {
     const free = COLORS.map(c => c[0]).filter(c => used.every(u => apart(c, u) > 110)), color = free.length ? pull(free) : COLORS.map(c => c[0]).find(c => !used.includes(c)); used.push(color);
     const far = t => Math.min(S.size / 2, ...homes.map(h => Math.hypot(h.x - t.x, h.y - t.y))), home = [...S.towns].sort((a, b) => far(b) * Math.sqrt(b.pop) - far(a) * Math.sqrt(a.pop))[0]; homes.push(home);
-    S.rivals.push({ id, firm: { player: '', name: pull(names), color }, home: home.id, style: pull(styles), diff: g.diff, money: LEVELS[g.diff].money, loan: 0, ledger: [{ year: sim.yearOf(S) }], flags: {}, delivered: {}, lines: [], dead: {}, next: 20 * id, mark: 0, old: 0 });
+    S.rivals.push({ id, firm: { player: '', name: pull(names), color }, home: home.id, style: pull(styles), diff: S.diff, money: levelOf(S).money, loan: 0, ledger: [{ year: sim.yearOf(S) }], flags: {}, delivered: {}, lines: [], dead: {}, next: 20 * id, mark: 0, old: 0 });
   }
 }
 
 /** Ett varv i bolagets planering: sköt linjerna, köp fler fordon där gods väntar och öppna kanske en ny linje. Körs var tolfte dag. */
 export function think(S, r) {
-  const news = [], g = GRIT[S.diff] || GRIT.latt;
+  const news = [], g = grit(S);
   sim.as(S, r, () => {
     tend(S, r); if (S.money < 0 && !rescue(S, r)) { close(S, r); news.push(`${r.firm.name} har gått i konkurs. Spåren är borta, men vägarna ligger kvar och får rivas.`); return; }
     if (S.loan && S.money > 250000) sim.borrow(S, -1);
