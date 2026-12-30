@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, GRASS, HOUSE_POP, START_DATE } from './data.js';
+import { CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -429,6 +429,33 @@ export function extendStation(S, s) {
   const p = planExtend(S, s); if (!p.ok) return p; if (p.cost > S.money) return fail('Du har inte råd.');
   setTiles(S, s, p.tiles); book(S, 'bygge', -p.cost); refreshStations(S); return p;
 }
+const COMPASS = ['norra', 'nordöstra', 'östra', 'sydöstra', 'södra', 'sydvästra', 'västra', 'nordvästra'];
+const compass = (dx, dy) => COMPASS[Math.round(Math.atan2(dx, -dy) / (Math.PI / 4) + 8) % 8];
+const PLACE = { kolgruva: 'gruvan', jarngruva: 'gruvan', skogsbruk: 'skogsbruket', bondgard: 'bondgården', oljekalla: 'oljekällan', stalverk: 'stålverket', sagverk: 'sågverket', livsmedel: 'livsmedelsfabriken', raffinaderi: 'raffinaderiet', fabrik: 'fabriken', bensin: 'macken' };
+/** Namn efter det som finns intill och var i orten hållplatsen ligger. Det som passar bäst och är ledigt vinner. */
+export function stopName(S, kind, i, tiles = [i], others = S.stations) {
+  const n = S.size, x = i % n, y = i / n | 0, T = tiles.map(q => [q % n, q / n | 0]), taken = new Set(others.map(s => s.name));
+  const far = (a, b, e = 0) => Math.min(...T.map(([u, v]) => Math.max(a - u, u - a - e, b - v, v - b - e, 0))); // rutor till en byggnad med sidan e + 1
+  const first = (L, base) => { const hit = L.find(q => !taken.has(q)); if (hit) return hit; for (let k = 2; ; k++) if (!taken.has(`${base} ${k}`)) return `${base} ${k}`; };
+  const cat = catchment(S, kind, i, 1, tiles), town = cat.towns.length ? byId(S.towns, cat.towns[0].id) : null, inds = S.industries.map(o => ({ o, d: far(o.x, o.y, sizeOfIndustry(o) - 1) })).sort((a, b) => a.d - b.d);
+  const work = inds.find(q => cat.inds.includes(q.o.id) && (q.o.type !== 'bensin' || !town)), home = town ? Math.min(...town.houses.map(h => far(h.i % n, h.i / n | 0))) : Infinity;
+  if (work && (cat.houses < 3 || work.d <= home)) { const o = work.o, m = (sizeOfIndustry(o) - 1) / 2, dir = compass(x - o.x - m, y - o.y - m); return first([o.name, `${o.name} ${dir}`], `${o.name} ${dir}`); }
+  if (!town) { const t = S.towns.reduce((a, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(a.x - x, a.y - y) ? q : a), S.towns[0] || { name: '' }), base = `${kind === 'road' ? 'Hållplats' : 'Station'} ${t.name}`.trim(); return first([base], base); }
+  const H = town.houses, sum = H.reduce((a, h) => a + HOUSE_POP[h.l], 0), mid = f => H.reduce((a, h) => a + f(h.i) * HOUSE_POP[h.l], 0) / sum, cx = mid(q => q % n), cy = mid(q => q / n | 0); // tyngdpunkten, där de stora husen står
+  const out = H.map(h => Math.hypot(h.i % n - cx, (h.i / n | 0) - cy)).sort((a, b) => a - b)[Math.floor(H.length * 0.9)] || 1, off = Math.hypot(x - cx, y - cy), core = Math.max(1.6, out * 0.4);
+  const C = [], add = (score, ...names) => names.forEach((q, k) => C.push([score + k * 0.05, `${town.name} ${q}`])), near = (L, r) => { const d = Math.min(99, ...L); return d <= r ? (d - 1) / r : null; }, at = f => H.filter(f).map(h => far(h.i % n, h.i / n | 0));
+  if (kind === 'rail') C.push([-1, `${town.name} C`]);
+  else { const r = hubOf(S, kind, tiles).find(o => o.kind === 'rail'); if (r) C.push([-1, `${r.name.replace(/ C$/, '')} station`]); }
+  const church = near(at(h => h.s === 2), 3); if (church !== null) add(church, 'kyrka');
+  if (off <= core) { if (H.length < 7) C.push([off / core * 0.6 - 0.2, town.name]); else add(off / core * 0.6 - 0.2, 'torg', 'centrum'); }
+  for (const { o, d } of inds) if (d <= 3) add(0.3 + (d - 1) / 3, PLACE[o.type]);
+  if (at(h => h.s === 1).filter(d => d <= 2).length >= 3) add(0.65, 'affärerna');
+  const tower = near(at(h => h.l >= 6), 2); if (tower !== null) add(0.65 + tower / 2, 'höghusen');
+  const land = t => { let c = 0; for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (x + a >= 0 && y + b >= 0 && x + a < n && y + b < n && t.includes(S.terrain[(y + b) * n + x + a])) c++; return c / 49; };
+  if (land([WATER]) >= 0.12) add(0.6, 'strand'); if (land([MOUNTAIN]) >= 0.12) add(0.65, 'berget'); if (land([FOREST]) >= 0.25) add(0.7, 'skogsbrynet'); if (land([FIELD]) >= 0.3) add(0.75, 'åkrarna');
+  const dir = compass(x - cx, y - cy); if (off > 0.8) add(off > core ? 0.72 : 1.2, dir);
+  return first(C.sort((a, b) => a[0] - b[0]).map(c => c[1]), off > 0.8 ? `${town.name} ${dir}` : town.name);
+}
 export function placeStation(S, kind, i, opt) {
   const c = canStation(S, kind, i, opt);
   if (!c.ok) return c;
@@ -438,13 +465,7 @@ export function placeStation(S, kind, i, opt) {
     for (let d = 0; d < 4; d++) { const n = neighbor(S, i, d); if (n >= 0 && S[kind][n] && canLink(S, kind, i, d)) link(S, kind, i, d); }
   }
   if (S.terrain[i] === 2) S.terrain[i] = GRASS;
-  const cat = catchment(S, kind, i, 1, c.tiles);
-  const near = cat.inds.map(id => byId(S.industries, id)), ind = near.find(o => o.type !== 'bensin') || (cat.towns.length ? null : near[0]), town = cat.towns.length ? byId(S.towns, cat.towns[0].id) : null;
-  let base = ind ? ind.name : town ? town.name : (kind === 'road' ? 'Hållplats ' : 'Station ') + S.towns.reduce((a, t) => (Math.hypot(t.x - i % S.size, t.y - (i / S.size | 0)) < Math.hypot(a.x - i % S.size, a.y - (i / S.size | 0)) ? t : a), S.towns[0] || { name: '' }).name;
-  const suffix = ind ? ['', ' norra', ' södra', ' östra', ' västra'] : ['', ' torg', ' kyrka', ' norra', ' södra', ' östra', ' västra', ' skola', ' park'];
-  if (!ind && town && kind === 'rail') base += ' C';
-  let name = suffix.map(x => base + x).find(n => !S.stations.some(s => s.name === n));
-  for (let k = 2; !name; k++) if (!S.stations.some(s => s.name === `${base} ${k}`)) name = `${base} ${k}`;
+  const name = stopName(S, kind, i, c.tiles);
   const s = { id: S.nextId++, kind, i, name, wait: { pass: 0, post: 0 }, lots: [], lvl: 1, tiles: c.tiles };
   S.stations.push(s); book(S, 'bygge', -c.cost);
   S.netv[kind]++; S.flags.station = (S.flags.station || 0) + 1;
@@ -701,10 +722,11 @@ export function upgradeSave(S) {
       while (wagonsAt(s) < need) { const p = planExtend(S, s); if (!p.ok) break; setTiles(S, s, p.tiles); }
     }
   }
-  S.ver = 3;
+  const renamed = (S.ver || 1) < 4; S.ver = 4;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
   S.cars ??= [];
   if (!S.lights) { S.lights = []; refreshLights(S); }
+  if (renamed) S.stations.forEach((s, k) => { s.name = stopName(S, s.kind, s.i, tilesOf(s), S.stations.slice(0, k)); }); // namnen följde förut bara en fast ordning
   refreshStations(S);
 }
 

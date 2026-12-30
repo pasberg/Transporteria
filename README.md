@@ -20,6 +20,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Fem råvaror, fem förädlande industrier och byar som köper livsmedel och varor i affärer och bränsle på bensinstationer.
 - Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter. De växer främst på ytan, och helst mot hållplatser, industrier och vägar. Med tiden kommer höghus i centrum, som mest en tredjedel av husen. Ju tätare orten är, desto mer trafik.
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
+- Hållplatser och stationer får namn efter läget och det som finns intill, till exempel torg, kyrka, strand eller sågverket.
 - En järnvägsstation och en hållplats som ligger intill varandra blir ett resenav. De delar på resande, post och gods och tar emot samma varor.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
