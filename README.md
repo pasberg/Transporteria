@@ -22,6 +22,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Bussar, postbilar, lastbilar och tåg med valfria vagnar. Nya modeller kommer med åren.
 - Hållplatser och stationer får namn efter läget och det som finns intill, till exempel torg, kyrka, strand eller sågverket.
 - En järnvägsstation och en hållplats som ligger intill varandra blir ett resenav. De delar på resande, post och gods och tar emot samma varor.
+- Vagnar kan läggas till och tas bort på tåg som redan går.
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
 - Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.

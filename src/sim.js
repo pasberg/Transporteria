@@ -575,6 +575,49 @@ export function lines(S) {
   }
   return L;
 }
+function makeHolds(m, cargos) {
+  const holds = [];
+  for (const c of cargos) {
+    const cap = m.kind === 'rail' ? WAGON.cap(c) : m.cap, h = holds.find(x => x.c === c);
+    if (h) h.cap += cap; else holds.push({ c, cap, n: 0, src: 0, day: 0, paid: 0 });
+  }
+  return holds;
+}
+// --- Byta vagnar på ett tåg som redan går. Bytet görs vid en station, och betalas då. ---
+/** Nya vagnar kostar fullt pris, borttagna ger halva tillbaka. */
+export function refitCost(v, cargos) {
+  const left = [...v.cargos]; let add = 0; for (const c of cargos) { const k = left.indexOf(c); if (k < 0) add++; else left.splice(k, 1); }
+  return { add, remove: left.length, cost: Math.round(WAGON.price * (add - left.length * 0.5)) };
+}
+/** Hur många vagnar tåget får ha: lokets gräns och kortaste perrongen. Ett tåg som redan är längre får behålla sin längd. */
+export function wagonLimit(S, v) {
+  const st = v.orders.map(id => byId(S.stations, id)).filter(Boolean); return Math.min(modelOf(v.model).wagons, Math.max(v.cargos.length, Math.min(99, ...st.map(wagonsAt))));
+}
+export function setWagons(S, v, cargos) {
+  if (v.kind !== 'rail') return fail('Bara tåg har vagnar.');
+  if (!cargos.length) return fail('Tåget måste ha minst en vagn.');
+  if (cargos.length > wagonLimit(S, v)) return fail(cargos.length > modelOf(v.model).wagons ? `Loket drar högst ${modelOf(v.model).wagons} vagnar.` : shortPlatform(S, v.orders, cargos.length));
+  const { add, remove, cost } = refitCost(v, cargos); if (!add && !remove) { delete v.refit; return { ok: true, done: true }; }
+  if (cost > S.money) return fail('Du har inte råd.');
+  v.refit = [...cargos]; return { ok: true, done: refit(S, v) };
+}
+/** Gör ett beställt vagnbyte om tåget står vid en station. Gods som inte får plats lämnas där. Returnerar true när bytet är gjort. */
+function refit(S, v) {
+  const at = v.trail[v.trail.length - 1], s = stationAt(S, at), z = v.refit; if (v.state !== 'load' || !s || s.id !== v.orders[v.cur] || (!v.dwell && v.holds.some(h => h.n))) return false;
+  const { add, remove, cost } = refitCost(v, z), drop = msg => { delete v.refit; S.events.push({ type: 'toast', text: `${v.name} kunde inte byta vagnar. ${msg}` }); return false; };
+  if (z.length > wagonLimit(S, v)) return drop(shortPlatform(S, v.orders, z.length)); if (cost > 0 && cost > S.money) return drop('Du har inte råd.');
+  const holds = makeHolds(modelOf(v.model), z), over = v.holds.map(h => ({ h, n: Math.max(0, h.n - (holds.find(q => q.c === h.c)?.cap || 0)) })).filter(o => o.n > 1e-6), queue = o => (o.h.c === 'pass' || o.h.c === 'post') && o.h.src === s.id && !o.h.lot;
+  if (over.some(o => !queue(o) && (s.lots.find(l => l.c === o.h.c)?.n || 0) + o.n > TRANSFER_MAX[s.kind])) return false; // fullt i lagret, försök vid nästa station
+  for (const o of over) {
+    const h = o.h, paid = h.paid * o.n / h.n, day = h.src === s.id && !h.lot ? S.day : h.day; // det som just lastats har inte varit på väg
+    if (queue(o)) s.wait[h.c] += o.n; else { const f = S.flags.transfer; S.flags.transfer = true; dropOff(S, v, s, { ...h, n: o.n, paid, day }); S.flags.transfer = f; h.paid -= paid; }
+    h.n -= o.n;
+  }
+  for (const q of holds) { const h = v.holds.find(o => o.c === q.c); if (h?.n) Object.assign(q, h, { cap: q.cap }); }
+  v.holds = holds; v.cargos = [...z]; v.price += WAGON.price * (add - remove); delete v.refit; book(S, 'fordon', -cost); refreshDrops(S);
+  const T = tilesOf(s); if (!alongside(v, stTiles(S))) { if (wagonsAt(s) >= z.length && (at === T[0] || at === T[T.length - 1])) v.trail = at === T[0] ? [...T].reverse() : [...T]; else v.pull = 99; }
+  return true;
+}
 export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   const m = modelOf(modelId);
   if (yearOf(S) < m.year) return fail('Modellen finns inte ännu.');
@@ -583,11 +626,7 @@ export function buyVehicle(S, modelId, cargos, orders, full, drop = []) {
   const short = shortPlatform(S, orders, cargos.length); if (m.kind === 'rail' && short) return fail(short);
   const price = vehiclePrice(modelId, cargos);
   if (price > S.money) return fail('Du har inte råd.');
-  const holds = [];
-  for (const c of cargos) {
-    const cap = m.kind === 'rail' ? WAGON.cap(c) : m.cap, h = holds.find(x => x.c === c);
-    if (h) h.cap += cap; else holds.push({ c, cap, n: 0, src: 0, day: 0, paid: 0 });
-  }
+  const holds = makeHolds(m, cargos);
   const s = byId(S.stations, orders[0]);
   const v = {
     id: S.nextId++, model: modelId, kind: m.kind, name: freeName(S, m.name),
@@ -828,6 +867,7 @@ function stepVehicle(S, v, dt) {
   if (v.state === 'load') {
     if (v.dwell === 0) unload(S, v, s);
     v.dwell += dt;
+    if (v.refit && refit(S, v)) S.events.push({ type: 'toast', good: true, text: `${v.name} har nu ${v.cargos.length} ${v.cargos.length === 1 ? 'vagn' : 'vagnar'}.` });
     const hide = rail ? tuck(S, v, s) : 0; if (v.pull < hide) v.pull = Math.min(99, v.pull + dt * 6); // vagnar som inte får plats rullar in på ett sidospår
     if (load(S, v, s, dt) && v.pull >= hide) {
       if (rail) { if (v.pull) v.trail = v.trail.slice(-1); v.pull = 0; v.clr = 0; }
