@@ -475,11 +475,11 @@ export function makeSprites() {
   return P;
 }
 /** Allt som har företagets färg, på egna ark så att det kan bytas ut mitt i spelet: hållplatser, stationer och egna fabriker. */
-export async function themed(color) {
+export async function themed(color, roadOnly = false) { // motspelare har bara hållplatser och servicecenter för väg
   const first = pages.length, stS = memo(stationS), dep = {}, ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
-  for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); stS('rail', m, l, true); stS('rail', m, l, false); }
-  for (const k of ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
-  for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
+  for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); if (!roadOnly) { stS('rail', m, l, true); stS('rail', m, l, false); } }
+  for (const k of roadOnly ? ['road'] : ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
+  if (!roadOnly) for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
     SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); SPAN = 2;
     ind[w][q] = Object.fromEntries(['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik'].map(t => [t, sprite(160, 150, 74, 78, g => scene(g, () => IND[t](g)))]));
   }

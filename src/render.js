@@ -23,6 +23,13 @@ export class Renderer {
     if (this.color === color) return; this.color = color; const T = await themed(color); if (this.color !== color) return T.drop(); // en nyare färg hann väljas
     this.skin?.drop(); this.skin = T; this.P.stS = T.stS; if (this.bits_) for (const b of this.bits_.values()) b.dirty = true;
   }
+  /** Motspelarnas färger. Tills bilderna är klara ritas deras byggnader i spelarens färg. */
+  async crews(rivals) {
+    const M = this.rivals = new Map(), old = [...(this.rskin?.values() || [])], K = this.rskin = new Map(); for (const r of rivals) M.set(r.id, r.firm.color);
+    for (const s of old) s.drop(); for (const [id, color] of M) { const T = await themed(color, true); if (this.rskin !== K) return T.drop(); K.set(id, T); if (this.bits_) for (const b of this.bits_.values()) b.dirty = true; }
+  }
+  /** Ägarens färg för ett fordon, en hållplats eller ett servicecenter. */
+  hue(o) { return (o.co && this.rivals?.get(o.co)) || this.color; }
   resize() { const r = this.cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1); this.dpr = d; this.w = r.width; this.h = r.height; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d); }
   // --- Vridning. Världen ändras aldrig, bara hur den ritas. rot är antalet kvarts varv medurs. ---
   view(u, v) { const n = this.S.size; return [[u, v], [n - v, u], [n - u, n - v], [v, n - u]][this.rot]; }
@@ -102,7 +109,7 @@ export class Renderer {
   parts(S, v) {
     if (v.k !== undefined) { const p = this.pose(S, v); return p ? [{ t: CAR_TYPES[v.k].van ? 'van' : 'car', pose: p, col: carColor(v) }] : []; }
     const out = [], ahead = v.kind === 'rail' ? this.creep(S, v) : 0, add = (t, back, o) => { const b = back && v.pull ? Math.max(0, back - v.pull) : back; if (back && !b) return; const p = this.pose(S, v, b - ahead); if (p) out.push({ t, pose: p, ...o }); };
-    if (v.kind === 'road') { const h = v.holds[0]; const q = this.bay.get(v.id); /* parkerade fordon står på rad vid kanten */ if (q !== undefined) { const p = this.pose(S, v, q * 0.4, 0.2) || this.pose(S, v, 0, 0.2); if (p) out.push({ t: h.c === 'pass' ? 'bus' : 'truck', pose: p, col: this.color, cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); } else add(h.c === 'pass' ? 'bus' : 'truck', 0, { col: this.color, cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
+    if (v.kind === 'road') { const h = v.holds[0]; const q = this.bay.get(v.id); /* parkerade fordon står på rad vid kanten */ if (q !== undefined) { const p = this.pose(S, v, q * 0.4, 0.2) || this.pose(S, v, 0, 0.2); if (p) out.push({ t: h.c === 'pass' ? 'bus' : 'truck', pose: p, col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); } else add(h.c === 'pass' ? 'bus' : 'truck', 0, { col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
     else { add(v.model === 'lok1' ? 'loco' : 'loco2', 0, { col: this.color }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.47 + k * 0.42, { cargo: CARGO[c].color, pax: c === 'pass' || c === 'post', full: h.n > h.cap * 0.05 }); }); }
     return out;
   }
@@ -176,7 +183,7 @@ export class Renderer {
   }
   /** Formen på en stationsruta i vyn. Perronger på flera rutor följer sin egen riktning, även där ett spår ansluter från sidan. */
   stMask(S, s, i) { const T = tilesOf(s); return rotl(T.length > 1 ? (T[1] - T[0] === 1 ? 10 : 5) : S[s.kind][i], this.rot); }
-  art(S, s, i) { const m = this.stMask(S, s, i); return s.depot ? this.skin.dep[s.kind][m & 5 && !(m & 10) ? 1 : 0] : this.P.stS(s.kind, m, s.lvl, i === s.i); }
+  art(S, s, i) { const m = this.stMask(S, s, i); const T = s.co && this.rskin?.get(s.co); return s.depot ? (T || this.skin).dep[s.kind][m & 5 && !(m & 10) ? 1 : 0] : (T ? T.stS : this.P.stS)(s.kind, m, s.lvl, i === s.i); }
   /** Är platsen i vyn inne i ett servicecenter? Då syns inte det som är där. */
   indoors(S, p) { if (!S.depots?.length) return false; const [a, b] = this.unview(p.u, p.v); return !!this.st.get(Math.floor(b) * S.size + Math.floor(a))?.depot; }
   /** Årstiden kommer fläckvis, ruta för ruta, under de första tolv dagarna. */
@@ -359,13 +366,13 @@ export class Renderer {
       const H = [s, ...(s.hub || []).map(id => S.stations.find(o => o.id === id)).filter(Boolean)].sort((a, b) => a.id - b.id), P = H.map(o => this.toScreen(o.i % S.size + 0.5, (o.i / S.size | 0) + 0.5, 34)), m = k => P.reduce((a, p) => a + p[k], 0) / P.length;
       return [m(0), m(1), H.length - 1 - H.indexOf(s)];
     };
-    if (L && z > 0.55) for (const s of S.stations) { const [x, y, up] = spot(s); if (!up && x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
+    if (L && z > 0.55) for (const s of S.stations) if (!s.co || ui.sel?.id === s.id) { const [x, y, up] = spot(s); if (!up && x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
     if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? this.color : 'rgba(250,245,230,.93)', o.own ? inkOf(this.color) : '#3a342b', 11); }
     const marks = ui.marks || [];
-    for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || ui.pickKind === s.kind) { const [x, y, up] = spot(s), k = marks.indexOf(s.id); sign(x, y - up * 19, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.kind === 'road' ? '#f0c93a' : '#a63a26', s.kind === 'road' ? '#2b2620' : '#fff', 11); }
-    for (const d of S.depots) if ((L && z > 0.8) || ui.pickKind === d.kind || (ui.sel?.type === 'depot' && ui.sel.id === d.id)) { const [x, y] = this.toScreen(d.i % S.size + 0.5, (d.i / S.size | 0) + 0.5, 40); sign(x, y, d.name, this.color, inkOf(this.color), 11); }
+    for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || (ui.pickKind === s.kind && !s.co)) { const [x, y, up] = spot(s), k = marks.indexOf(s.id); sign(x, y - up * 19, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.co ? this.hue(s) : s.kind === 'road' ? '#f0c93a' : '#a63a26', s.co ? inkOf(this.hue(s)) : s.kind === 'road' ? '#2b2620' : '#fff', 11); }
+    for (const d of S.depots) if ((L && z > 0.8) || (ui.pickKind === d.kind && !d.co) || (ui.sel?.type === 'depot' && ui.sel.id === d.id)) { const [x, y] = this.toScreen(d.i % S.size + 0.5, (d.i / S.size | 0) + 0.5, 40); sign(x, y, d.name, this.hue(d), inkOf(this.hue(d)), 11); }
     if (L && z > 0.5) { // fordonsskyltar följer med. Står flera på samma ställe staplas de
-      const put = []; for (const v of S.vehicles) {
+      const put = []; for (const v of S.vehicles) if (!v.co || (ui.sel?.type === 'vehicle' && ui.sel.id === v.id)) {
         const p = v.state === 'service' ? null : this.pose(S, v); if (!p) continue; const [x, y0] = this.poseScreen(p, 17); if (x < -90 || x > this.w + 90 || y0 < 0 || y0 > this.h + 30) continue;
         const n = v.holds.reduce((a, h) => a + h.n, 0), cap = v.holds.reduce((a, h) => a + h.cap, 0), load = `${kr(n)}/${kr(cap)}`, w = (v.name.length * 5.4 + load.length * 5 + 22) / 2; let y = y0 - 7, k = 0;
         while (k < 6) { const c = put.find(q => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 17); if (!c) break; y = c[1] - 17.5; k++; } // väj uppåt för skyltar som redan står där
@@ -387,7 +394,7 @@ export class Renderer {
       [[77, 140, 171], [226, 233, 237], [178, 196, 196], [186, 188, 186], [226, 222, 205], [214, 216, 212], [190, 198, 194], [204, 206, 202]], [[77, 140, 171], [156, 192, 99], [104, 146, 78], [150, 147, 134], [220, 203, 153], [160, 127, 87], [112, 122, 84], [168, 169, 143]],
       [[77, 140, 171], [143, 179, 91], [88, 126, 76], [150, 147, 134], [220, 203, 153], [190, 185, 92], [112, 122, 84], [168, 169, 143]], [[77, 140, 171], [174, 176, 96], [160, 122, 62], [150, 147, 134], [220, 203, 153], [220, 182, 81], [140, 118, 76], [168, 169, 143]]][seasonOf(S)];
     for (let i = 0; i < n * n; i++) { const q = 0.9 + base[i] * 0.045 + (slope[i] & 1 ? -0.05 : slope[i] ? 0.03 : 0); let c = C[S.terrain[i]].map(k => Math.min(255, k * (S.terrain[i] ? q : 1))); if (S.rail[i]) c = [40, 40, 45]; else if (S.road[i]) c = [235, 228, 208]; if (S.occ[i] === 1) c = [166, 58, 38]; if (S.occ[i] === 2) c = [255, 214, 79]; im.data.set([...c, 255], i * 4); }
-    for (const v of S.vehicles) if (v.trail[v.trail.length - 1] < n * n) im.data.set([255, 255, 255, 255], v.trail[v.trail.length - 1] * 4);
+    for (const v of S.vehicles) if (v.trail[v.trail.length - 1] < n * n) im.data.set(v.co ? [1, 3, 5].map(k => parseInt(this.hue(v).slice(k, k + 2), 16)).concat(255) : [255, 255, 255, 255], v.trail[v.trail.length - 1] * 4);
     this.mc ??= document.createElement('canvas'); this.mc.width = this.mc.height = n; this.mc.getContext('2d').putImageData(im, 0, 0);
   }
   miniView(S) {

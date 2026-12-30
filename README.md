@@ -28,6 +28,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
 - Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.
+- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar och bussar och konkurrerar om gods och resande. Vägarna är gemensamma.
 - Tre svårighetsnivåer, Lätt, Normal och Svår, som väljs när världen skapas. De styr startkapital, fraktbetalning, drift, byggpriser och service.
 - Vägfordon får närtillägg för de första 12 rutorna, mest för passagerare och post. Tåg lönar sig bäst på långa sträckor med mycket last.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.

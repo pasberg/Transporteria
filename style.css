@@ -62,3 +62,4 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
 .form .own{display:flex;align-items:center;gap:7px}.form input[type=range]{padding:0;height:28px;accent-color:var(--firm);cursor:pointer}
 .own input{width:44px;height:32px;padding:2px;margin:0;cursor:pointer}
 @media (max-width:920px){.brand,#season{display:none}#top{gap:9px}#money,#date{white-space:nowrap}}
+.firmdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}

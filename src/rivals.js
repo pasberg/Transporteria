@@ -1,0 +1,151 @@
+// Motspelarna: upp till tre datorstyrda bolag med egen kassa. De kör på väg, efter samma regler och priser som spelaren (se as i sim.js).
+import { CARGO, INDUSTRY, MODELS, PRICE, LEVELS, TRIPS, HOUSE_POP, RADIUS, sizeOfIndustry } from './data.js';
+import { COLORS } from './firm.js';
+import { hashSeed, randInt } from './rng.js';
+import { neighbor } from './world.js';
+import * as sim from './sim.js';
+
+export const RIVAL_MAX = 3;
+const NAMES = ['Lindqvist & Söner', 'Rasks Åkeri', 'Ekmans Frakt', 'Snälltrafik', 'Vinge Transport', 'Klövertrafik', 'Kvicktur', 'Bergströms Last'];
+// Motståndet följer spelarens nivå: på Lätt har motspelarna Svår ekonomi och tvärtom. pause är dagar mellan nya linjer, fleet flest fordon.
+export const GRIT = { latt: { diff: 'svar', pause: 75, fleet: 25 }, normal: { diff: 'normal', pause: 45, fleet: 45 }, svar: { diff: 'latt', pause: 25, fleet: 70 } };
+export const STYLES = { gods: 'Mest gods', folk: 'Mest passagerare och post', allt: 'Lite av varje' };
+const isFolk = c => c === 'pass' || c === 'post';
+const apart = (a, b) => [1, 3, 5].reduce((s, k) => s + Math.abs(parseInt(a.slice(k, k + 2), 16) - parseInt(b.slice(k, k + 2), 16)), 0);
+const dist = (S, a, b) => Math.hypot(a % S.size - b % S.size, (a / S.size | 0) - (b / S.size | 0));
+const at = (S, o) => o.y * S.size + o.x;
+
+/** Grundar bolagen. Egen slumpserie, så att kartan blir densamma med och utan motspelare. */
+export function addRivals(S, count) {
+  const R = { rs: hashSeed(S.seed + '/bolag') }, pull = L => L.splice(randInt(R, L.length), 1)[0], names = [...NAMES], used = [S.firm.color], homes = [], styles = Object.keys(STYLES), g = GRIT[S.diff] || GRIT.latt;
+  for (let id = 1; id <= Math.min(RIVAL_MAX, count); id++) {
+    const free = COLORS.map(c => c[0]).filter(c => used.every(u => apart(c, u) > 110)), color = free.length ? pull(free) : COLORS.map(c => c[0]).find(c => !used.includes(c)); used.push(color);
+    const far = t => Math.min(S.size / 2, ...homes.map(h => Math.hypot(h.x - t.x, h.y - t.y))), home = [...S.towns].sort((a, b) => far(b) * Math.sqrt(b.pop) - far(a) * Math.sqrt(a.pop))[0]; homes.push(home);
+    S.rivals.push({ id, firm: { player: '', name: pull(names), color }, home: home.id, style: pull(styles), diff: g.diff, money: LEVELS[g.diff].money, loan: 0, ledger: [{ year: sim.yearOf(S) }], flags: {}, delivered: {}, lines: [], dead: {}, next: 20 * id, mark: 0, old: 0 });
+  }
+}
+
+/** Ett varv i bolagets planering: sköt linjerna, köp fler fordon där gods väntar och öppna kanske en ny linje. Körs var tolfte dag. */
+export function think(S, r) {
+  const news = [], g = GRIT[S.diff] || GRIT.latt;
+  sim.as(S, r, () => {
+    tend(S, r); if (S.money < 0 && !rescue(S, r)) { close(S, r); news.push(`${r.firm.name} har gått i konkurs. Vägarna ligger kvar och får rivas.`); return; }
+    if (S.loan && S.money > 250000) sim.borrow(S, -1);
+    if (!r.lines.length && !S.loan) { sim.borrow(S, 1); sim.borrow(S, 1); }
+    if (count(S, r) >= g.fleet) return;
+    if (!expand(S, r) && S.day >= r.next) { const l = open(S, r); r.next = S.day + (l ? g.pause : 12); if (l && r.lines.length === 1) news.push(`${r.firm.name} har öppnat sin första linje, ${l.name}.`); }
+  });
+  for (const text of news) S.events.push({ type: 'toast', text });
+}
+const fleet = (S, r) => S.vehicles.filter(v => v.co === r.id);
+const count = (S, r) => fleet(S, r).length;
+const crew = (S, l) => S.vehicles.filter(v => l.cars.includes(v.id));
+
+function tend(S, r) {
+  const year = sim.yearOf(S), fresh = r.year !== undefined && r.year !== year; r.year = year;
+  for (const l of [...r.lines]) {
+    let L = crew(S, l); const [a, b] = l.ends.map(id => sim.byId(S.stations, id));
+    if (L.some(v => v.lost)) { const p = sim.planBuild(S, 'road', a.i, b.i, undefined, false); if (p.ok && p.cost < S.money * 0.5) sim.build(S, 'road', a.i, b.i); else if ((l.bad = (l.bad || 0) + 1) > 6) { for (const v of L) sim.sellVehicle(S, v); L = []; } } else l.bad = 0;
+    if (fresh) for (const v of L) if (v.id < r.old && v.lastYear < 0) sim.sellVehicle(S, v); // olönsam hela förra året
+    l.cars = crew(S, l).map(v => v.id); if (!l.cars.length) { r.lines = r.lines.filter(q => q !== l); r.dead[l.key] = S.day; for (const id of l.ends) dropStop(S, r, id); }
+  }
+  if (fresh) { r.old = r.mark; r.mark = S.nextId; }
+}
+/** Tar bort en hållplats som ingen linje använder. Vägen ligger kvar. */
+function dropStop(S, r, id) {
+  if (r.lines.some(l => l.ends.includes(id)) || !S.stations.some(s => s.id === id)) return;
+  S.stations = S.stations.filter(s => s.id !== id); sim.refreshStations(S);
+}
+/** Tom kassa: låna, och sälj annars det sämsta fordonet. Ger false när inget finns kvar att göra. */
+function rescue(S, r) {
+  if (S.loan < 400000 && sim.borrow(S, 1).ok) return true;
+  const v = fleet(S, r).sort((a, b) => a.lastYear + a.year - b.lastYear - b.year)[0]; if (v) sim.sellVehicle(S, v);
+  return !!v || S.money > -50000;
+}
+/** Lägger ner bolaget. */
+export function close(S, r) {
+  S.vehicles = S.vehicles.filter(v => v.co !== r.id); S.stations = S.stations.filter(s => s.co !== r.id); S.depots = S.depots.filter(d => d.co !== r.id);
+  r.closed = S.day; r.lines = []; sim.refreshStations(S);
+}
+
+const model = (S, c) => MODELS.filter(m => m.kind === 'road' && m.cargo.includes(c) && m.year <= sim.yearOf(S)).at(-1);
+/** Turer per år och fordon på ett avstånd. */
+const trips = (m, D) => 365 / (2 * D * 1.15 / (m.kmh / 30) + 7);
+const gain = (S, m, c, a, b, D) => (sim.payment(S, c, 100, a, b, D * 0.7, 'road') / 100 - CARGO[c].cost) * m.cap * trips(m, D) * (isFolk(c) ? 1.2 : 1) - sim.runCost(S, m.run);
+
+/** Köper ett fordon till linjen där det väntar mest i förhållande till vad den redan hämtar. */
+function expand(S, r) {
+  for (const l of [...r.lines].sort((a, b) => a.cars.length - b.cars.length)) {
+    if (S.day - (l.grew ?? -99) < 50 || l.cars.length >= 12) continue;
+    const [a, b] = l.ends.map(id => sim.byId(S.stations, id)), L = crew(S, l), m = model(S, l.c), there = s => Object.fromEntries(sim.waitingAt(S, s))[l.c] || 0, wait = isFolk(l.c) ? Math.min(there(a), there(b)) : there(a);
+    if (wait < m.cap * 2 || (isFolk(l.c) && l.cars.length >= 6) || L.some(v => v.lost) || L.filter(v => v.state === 'load').length > 1 + L.length / 3 || gain(S, m, l.c, a.i, b.i, dist(S, a.i, b.i)) < m.price * 0.25) continue;
+    if (S.money < m.price * 1.4 + m.cap * CARGO[l.c].cost) continue;
+    const v = sim.buyVehicle(S, m.id, [l.c], l.ends, !isFolk(l.c)); if (v.ok) { l.cars.push(v.vehicle.id); l.grew = S.day; return true; }
+  }
+  return false;
+}
+
+/** Alla tänkbara linjer, den som väntas betala sig snabbast först. */
+export function ideas(S, r) {
+  const out = [], home = sim.byId(S.towns, r.home) || S.towns[0], like = c => (r.style === 'allt' ? 1 : (r.style === 'folk') === isFolk(c) ? 1.5 : 0.6);
+  const add = (a, b, c, have) => {
+    const key = `${a.id}-${b.id}-${c}`, i = at(S, a), j = at(S, b), D = dist(S, i, j); if (D < 7 || D > 55 || r.lines.some(l => l.key === key) || S.day - (r.dead[key] ?? -1e9) < 1500) return;
+    const m = model(S, c), each = m.cap * trips(m, D), n = Math.max(1, Math.min(4, Math.floor(have / each))); if (have < each * 0.6) return;
+    const per = gain(S, m, c, i, j, D); if (per <= 0) return;
+    const tot = sim.buildCost(S, D * 1.3 * PRICE.road * 1.35) + 2 * PRICE.station.road + n * (m.price + m.cap * CARGO[c].cost), near = 1 + 0.8 * Math.exp(-Math.min(dist(S, i, at(S, home)), dist(S, j, at(S, home))) / 18);
+    out.push({ key, a, b, c, m, n, tot, score: per * n / tot * near * like(c) / (1 + 0.6 * r.lines.filter(l => l.c === c).length), roi: per * n / tot });
+  };
+  for (const a of S.industries) if (!a.own && a.type !== 'bensin') {
+    const D = INDUSTRY[a.type], c = D.out || Object.keys(D.recipe.out)[0], left = Math.max(0, (D.out ? a.prod : a.last.made) - a.last.moved) * 12 * 0.9;
+    for (const b of S.industries) if (!b.own && INDUSTRY[b.type].recipe?.in[c]) add(a, b, c, left);
+    if (c === 'mat' || c === 'varor') for (const t of S.towns) if (sim.shopsOf(t)) add(a, t, c, left);
+  }
+  const stops = t => S.stations.filter(s => s.cat.towns.some(q => q.id === t.id)).length, big = S.towns.filter(t => t.pop > 90).map(t => [t, 1 + stops(t) * 0.4]);
+  big.forEach(([a, p], k) => { for (const [b, q] of big.slice(k + 1)) for (const c of ['pass', 'post']) add(a, b, c, Math.min(a.pop / p, b.pop / q) * TRIPS[c] * 365 * 0.6); });
+  return out.sort((x, y) => y.score - x.score);
+}
+/** En hållplats för godset vid en ort eller industri: en egen som redan finns, eller den bästa lediga rutan. */
+function stopSpot(S, r, o, c, take, toward) {
+  const works = cat => (take ? cat.accept : cat.supply).includes(c), n = S.size, town = !!o.houses;
+  const hit = cat => (town ? cat.towns.some(t => t.id === o.id) : cat.inds.includes(o.id)) && works(cat);
+  const old = S.stations.find(s => s.co === r.id && hit(s.cat) && fleet(S, r).filter(v => v.orders.includes(s.id)).length < 8); if (old) return { station: old };
+  const e = town ? 0 : sizeOfIndustry(o) - 1, R = RADIUS.road[0], L = [];
+  if (town) L.push(...o.roads); else for (let y = o.y - R; y <= o.y + e + R; y++) for (let x = o.x - R; x <= o.x + e + R; x++) if (x > 0 && y > 0 && x < n - 1 && y < n - 1) L.push(y * n + x);
+  const folk = i => o.houses.reduce((a, h) => a + (Math.max(Math.abs(h.i % n - i % n), Math.abs((h.i / n | 0) - (i / n | 0))) <= R ? HOUSE_POP[h.l] : 0), 0);
+  const good = L.filter(i => !S.rail[i] && !(S.own[i] === 1 && S.who[i] !== r.id) && ![7, 11, 13, 14, 15].includes(S.road[i]) && (S.road[i] || !sim.capsRoad(S, i)) && sim.canStation(S, 'road', i).ok);
+  const score = new Map(good.map(i => [i, town ? -folk(i) : dist(S, i, toward) + (S.road[i] ? -2 : 0)]));
+  for (const i of good.sort((a, b) => score.get(a) - score.get(b)).slice(0, 25)) if (hit(sim.catchment(S, 'road', i))) return { i };
+  return null;
+}
+/** Öppnar den bästa linjen som bolaget har råd med. Försöker med högst två per gång, så att spelet inte hackar. */
+function open(S, r) {
+  let tries = 0;
+  for (const q of ideas(S, r)) {
+    if (q.roi < 0.12) continue; if (q.tot * 1.15 + (r.lines.length ? 0 : PRICE.depot.road) > S.money) continue; if (tries++ > 1) return null;
+    const l = start(S, r, q); if (l) return l; r.dead[q.key] = S.day;
+  }
+  return null;
+}
+function start(S, r, q) {
+  const A = stopSpot(S, r, q.a, q.c, false, at(S, q.b)), B = A && stopSpot(S, r, q.b, q.c, true, at(S, q.a)); if (!A || !B) return null;
+  const a = A.station?.i ?? A.i, b = B.station?.i ?? B.i; if (a === b) return null;
+  const p = sim.planBuild(S, 'road', a, b, undefined, false); if (!p.ok || p.cost + 2 * PRICE.station.road + q.m.price * 1.3 + (r.lines.length ? 0 : PRICE.depot.road) > S.money || p.cost > q.tot * 1.5) return null;
+  const made = [], stop = X => { if (X.station) return X.station; const s = sim.placeStation(S, 'road', X.i); if (s.ok) made.push(s.station.id); return s.station; };
+  const s = stop(A), t = s && stop(B), ends = s && t && [s.id, t.id], undo = () => { for (const id of made) dropStop(S, r, id); return null; };
+  if (!ends || !sim.build(S, 'road', a, b).ok || !garage(S, ends)) return undo();
+  const l = { key: q.key, c: q.c, ends, cars: [], name: `${s.name} – ${t.name}`, grew: S.day };
+  for (let k = 0; k < q.n; k++) { const v = sim.buyVehicle(S, q.m.id, [q.c], ends, !isFolk(q.c)); if (!v.ok) break; l.cars.push(v.vehicle.id); }
+  if (!l.cars.length) return undo(); r.lines.push(l); return l;
+}
+/** Ser till att linjen når ett servicecenter. */
+function garage(S, ends) {
+  if (!sim.depotFault(S, 'road', ends)) return true;
+  const n = S.size, s = sim.byId(S.stations, ends[0]), x0 = s.i % n, y0 = s.i / n | 0; let tries = 0;
+  for (let k = 1; k < 8; k++) for (let y = y0 - k; y <= y0 + k; y++) for (let x = x0 - k; x <= x0 + k; x++) {
+    const i = y * n + x; if (Math.max(Math.abs(x - x0), Math.abs(y - y0)) !== k || x < 1 || y < 1 || x >= n - 1 || y >= n - 1 || S.road[i] || S.rail[i] || sim.capsRoad(S, i) || !sim.canDepot(S, 'road', i).ok) continue;
+    if (![0, 1, 2, 3].some(d => { const q = neighbor(S, i, d); return q >= 0 && S.road[q] && !S.rail[q]; }) && k < 5) continue; // helst intill en väg
+    const p = sim.planBuild(S, 'road', i, s.i, undefined, false); if (!p.ok || p.cost > 30000) { if (++tries > 5) return false; continue; }
+    if (!sim.placeDepot(S, 'road', i).ok) return false; sim.build(S, 'road', i, s.i); return !sim.depotFault(S, 'road', ends);
+  }
+  return false;
+}
