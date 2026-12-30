@@ -1,5 +1,5 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE } from './data.js';
+import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE, LOCAL } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 
@@ -762,16 +762,17 @@ function reserve(S, v) {
 }
 const connected = (S, kind, a, b) => [0, 1, 2, 3].some(d => step(S, kind, a, d) === b);
 const intact = (S, v) => { let a = v.trail[v.trail.length - 1]; for (let k = 0; k < v.clr; k++) { if (!connected(S, 'rail', a, v.path[k])) return false; a = v.path[k]; } return true; };
-export function payment(S, cargo, n, a, b, days) {
-  const D = CARGO[cargo], dist = manhattan(S, a, b);
+/** Betalningen för en leverans. kind är fordonet som lämnar: vägfordon får närtillägg. */
+export function payment(S, cargo, n, a, b, days, kind) {
+  const D = CARGO[cargo], dist = manhattan(S, a, b), paid = dist + (kind === 'road' ? Math.min(dist, LOCAL.tiles) * (cargo === 'pass' || cargo === 'post' ? LOCAL.folk : LOCAL.gods) : 0);
   const late = Math.max(0, days - D.slack - dist * 0.75);
-  return Math.round(n * (D.cost + dist * D.rate) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
+  return Math.round(n * (D.cost + paid * D.rate) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
 }
 function unload(S, v, s) {
   let sum = 0;
   for (const h of v.holds) {
     if (!h.n || h.src === s.id || v.drop.includes(s.id) || !s.cat.accept.includes(h.c)) continue;
-    const n = Math.round(h.n), kr = payment(S, h.c, n, h.from, s.i, S.day - h.day);
+    const n = Math.round(h.n), kr = payment(S, h.c, n, h.from, s.i, S.day - h.day, v.kind);
     const ind = s.cat.inds.map(id => byId(S.industries, id)).filter(o => INDUSTRY[o.type].recipe?.in[h.c]).sort((a, b) => (h.c === 'bransle' ? (a.input.bransle || 0) - (b.input.bransle || 0) : 0))[0];
     if (ind) ind.input[h.c] = (ind.input[h.c] || 0) + n;
     else if (s.cat.towns.length) { const t = byId(S.towns, SHOP_ACCEPTS.includes(h.c) ? s.cat.shopTown : s.cat.towns[0].id); if (t) t.recv[h.c] = S.day; }

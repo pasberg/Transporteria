@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world.js';
 import * as sim from '../src/sim.js';
-import { CARGO, INDUSTRY, PRICE, TERRAIN, REFINE, STOCK_MAX } from '../src/data.js';
+import { CARGO, INDUSTRY, PRICE, TERRAIN, REFINE, STOCK_MAX, LOCAL } from '../src/data.js';
 
 const blank = () => { // plan gräsmark utan orter
   const S = createWorld({ seed: 'x', size: 64 }); for (const k of ['road', 'rail', 'own', 'occ']) S[k].fill(0);
@@ -39,7 +39,22 @@ test('gods köps vid lastning och betalas tillbaka med frakt vid leverans', () =
   const [a, b] = [10, 40].map(x => sim.placeStation(S, 'road', 13 * 64 + x).station); assert.ok(sim.build(S, 'road', a.i, b.i).ok);
   const v = sim.addVehicle(S, 'last1', ['olja'], [a.id, b.id], true).vehicle, L = S.ledger[0];
   days(S, 5); assert.equal(v.state, 'move'); assert.ok(Math.abs(L.inkop + 16 * CARGO.olja.cost) < 0.01); assert.equal(L.frakt, undefined); assert.ok(v.year < -16 * CARGO.olja.cost);
-  days(S, 20); assert.equal(S.delivered.olja, 16); assert.equal(L.frakt, Math.round(16 * (CARGO.olja.cost + 30 * CARGO.olja.rate)));
+  days(S, 20); assert.equal(S.delivered.olja, 16); assert.equal(L.frakt, Math.round(16 * (CARGO.olja.cost + (30 + LOCAL.tiles * LOCAL.gods) * CARGO.olja.rate)));
   assert.equal(sim.payment(S, 'olja', 10, a.i, a.i, 0), 10 * CARGO.olja.cost, 'utan sträcka finns ingen vinst');
   S.money = -50000; days(S, 40); assert.ok(S.delivered.olja >= 32, 'tom kassa stoppar inte trafiken');
+});
+
+test('vägfordon får närtillägg på de första rutorna, men inte tåg', () => {
+  const S = blank(), a = 20 * 64 + 10, pay = (c, d, kind) => sim.payment(S, c, 100, a, a + d, 0, kind), near = (c, d) => pay(c, d, 'road') - pay(c, d, 'rail');
+  for (const c of ['pass', 'post', 'kol', 'varor']) {
+    assert.equal(pay(c, 30, 'rail'), pay(c, 30)); assert.equal(near(c, 0), 0); assert.ok(near(c, 6) > 0 && near(c, 6) < near(c, LOCAL.tiles)); assert.ok(Math.abs(near(c, LOCAL.tiles) - near(c, 45)) <= 1);
+  }
+  assert.ok(Math.abs(near('pass', 8) - 100 * 8 * CARGO.pass.rate * LOCAL.folk) <= 1); assert.ok(Math.abs(near('kol', 8) - 100 * 8 * CARGO.kol.rate * LOCAL.gods) <= 1);
+});
+
+test('vid omlastning betalas närtillägget en gång, till det fordon som lämnar hos mottagaren', () => {
+  const S = blank(), mine = put(S, 'oljekalla', 10, 10); put(S, 'raffinaderi', 50, 10); mine.stock.olja = 16; mine.prod = 0;
+  const [a, m, b] = [10, 30, 50].map(x => sim.placeStation(S, 'road', 13 * 64 + x).station); assert.ok(sim.build(S, 'road', a.i, b.i).ok);
+  const one = sim.addVehicle(S, 'last1', ['olja'], [a.id, m.id], true, [m.id]).vehicle, two = sim.addVehicle(S, 'last1', ['olja'], [m.id, b.id], true, []).vehicle; days(S, 90);
+  assert.equal(S.delivered.olja, 16); const whole = sim.payment(S, 'olja', 16, a.i, b.i, 0, 'road'); assert.ok(S.ledger[0].frakt <= whole && S.ledger[0].frakt > whole * 0.8, S.ledger[0].frakt + ' av ' + whole); assert.ok(two.year > 0 && one.year > 0);
 });

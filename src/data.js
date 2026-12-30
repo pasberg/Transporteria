@@ -33,6 +33,8 @@ export const INDUSTRY = {
 };
 export const sizeOfIndustry = o => INDUSTRY[o.type].size || 2;
 
+// Närtillägg: vägfordon får extra betalt för de första rutorna av en resa. Talen är andelar av taxan som läggs till.
+export const LOCAL = { tiles: 12, folk: 1.5, gods: 0.2 };
 // En förädlad vara kostar vad råvarorna i den kostar gånger REFINE. Dyrare gods ger högre frakttaxa.
 export const REFINE = 1.6, RATE = { base: 2, value: 0.06 };
 for (const type of ['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik']) {

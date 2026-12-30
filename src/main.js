@@ -1,4 +1,4 @@
-import { DEPOT_ACCEPTS, DEPOT_POP, SERVICE, sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX, TILE_WAGONS, PLATFORM_MAX, HOUSE_POP, TRIPS } from './data.js';
+import { DEPOT_ACCEPTS, DEPOT_POP, SERVICE, sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX, TILE_WAGONS, PLATFORM_MAX, HOUSE_POP, TRIPS, LOCAL } from './data.js';
 import { createWorld, serialize, deserialize, openFile, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { listSaves, readSave, writeSave, removeSave } from './saves.js';
@@ -218,8 +218,8 @@ function estimate(b, m) {
   const st = b.orders.map(id => sim.byId(S.stations, id)).filter(Boolean), out = [];
   for (const c of new Set(b.cargos)) {
     const a = st.find(s => !b.drop.includes(s.id) && s.cat.supply.includes(c)), z = a && st.find(s => s !== a && !b.drop.includes(s.id) && s.cat.accept.includes(c)); if (!z) continue;
-    const n = b.kind === 'rail' ? b.cargos.filter(q => q === c).length * WAGON.cap(c) : m.cap, buyFor = n * sim.stationCost(S, a, c), pay = sim.payment(S, c, n, a.i, z.i, 0);
-    out.push(row(cargo(c) + ` <span class="mute">${tons(n, c)}</span>`, signed(pay - buyFor)) + (buyFor ? `<p class="mute">Köps för ${kr(buyFor)}, ger ${kr(pay)} vid leverans.</p>` : ''));
+    const n = b.kind === 'rail' ? b.cargos.filter(q => q === c).length * WAGON.cap(c) : m.cap, buyFor = n * sim.stationCost(S, a, c), pay = sim.payment(S, c, n, a.i, z.i, 0, b.kind), near = pay - sim.payment(S, c, n, a.i, z.i, 0);
+    out.push(row(cargo(c) + ` <span class="mute">${tons(n, c)}</span>`, signed(pay - buyFor)) + (buyFor ? `<p class="mute">Köps för ${kr(buyFor)}, ger ${kr(pay)} vid leverans.</p>` : '') + (near > 0 ? `<p class="mute">Varav närtillägg ${kr(near)}.</p>` : ''));
   }
   return out.length ? '<h3>En full last ger</h3>' + out.join('') : '';
 }
@@ -338,6 +338,7 @@ const V = {
     <p class="mute">Klicka på en industri för att se vart godset ska. Längre sträckor ger mer betalt per ton.</p><h3>Vad blir till vad</h3>${Object.values(INDUSTRY).filter(d => d.recipe && d.n).map(d => `<p><b>${d.name}:</b> ${Object.keys(d.recipe.in).map(cargo).join(' + ')} → ${Object.keys(d.recipe.out).map(cargo).join('')}</p>`).join('')}
     <h3>Vad godset kostar</h3><p>Du köper godset när det lastas och får tillbaka priset plus frakt när det levereras. Dyrare gods ger mer betalt per ruta. Är kassan tom köps godset på kredit. Priserna gäller per ton.</p>
     <table><tr><th>Gods</th><th>Inköp</th><th>Frakt per ruta</th></tr>${Object.keys(CARGO).filter(c => CARGO[c].cost).sort((a, b) => CARGO[a].cost - CARGO[b].cost).map(c => `<tr><td>${cargo(c)}</td><td>${kr(CARGO[c].cost)}</td><td>${rate(CARGO[c].rate)}</td></tr>`).join('')}</table>
+    <h3>Väg eller järnväg?</h3><p>Vägfordon får närtillägg: de första ${LOCAL.tiles} rutorna av en resa ger ${LOCAL.folk * 100} % mer betalt för passagerare och post och ${LOCAL.gods * 100} % mer för gods. Bussar och postbilar passar därför bäst inom och mellan orter som ligger nära, och lastbilar för sista biten in till orten. Tåg lönar sig när sträckan är lång och mängden stor.</p><p>Vid omlastning får det fordon som lämnar godset hos mottagaren tillägget.</p>
     <h3>Vad marken kostar</h3><table><tr><th>Mark</th><th>Väg</th><th>Järnväg</th></tr>${LAND.map(t => `<tr><td>${TERRAIN_NAME[t]}</td><td>${kr(PRICE.road * PRICE.terrain[TERRAIN[t]])}</td><td>${kr(PRICE.rail * PRICE.terrain[TERRAIN[t]])}</td></tr>`).join('')}</table><p class="mute">Priset gäller per ruta. I en sluttning kostar det ${Math.round((PRICE.slope - 1) * 100)} % mer.</p>
     <h3>Servicecenter</h3><p>Fordon köps i ett servicecenter, ett slag för vägfordon och ett för tåg. Det måste ha väg eller spår till alla stopp på rutten. En gång om året åker varje fordon dit på service, helst när det är tomt. Det kostar ${SERVICE.cost * 100} % av fordonets pris och tar ${SERVICE.days} dagar. Når fordonet inget servicecenter kör det på halv fart när servicen är ${SERVICE.grace} dagar sen.</p><p>Centret tar emot passagerare och varor från en hållplats eller station inom räckhåll, och några resande kommer därifrån.</p>
     <h3>Tåg och signaler</h3><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Perrongens längd avgör hur många vagnar tågen får ha, ${TILE_WAGONS} per ruta. Längden väljs när stationen byggs. Klicka på stationen för att förlänga den.</p><p>Klicka på ett tåg och välj Ändra vagnar för att lägga till eller ta bort vagnar. Bytet görs i servicecentret.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
