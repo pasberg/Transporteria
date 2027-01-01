@@ -23,7 +23,7 @@ test('fordon hörs där de är, från rätt håll', () => {
 });
 
 test('varje industri har sitt ljud, och en som står still hörs knappt', () => {
-  for (const type of Object.keys(INDUSTRY)) if (type !== 'bensin') assert.ok(LOOPS[PLACE[type]], type);
+  for (const type of Object.keys(INDUSTRY)) if (INDUSTRY[type].size !== 1) assert.ok(LOOPS[PLACE[type]], type);
   const S = world(), o = { type: 'sagverk', x: 29, y: 29, input: {}, stock: {}, activeDay: S.day }; S.industries = [o]; const a = mix(S, view(2, 30, 30)).sag.g; o.activeDay -= 30; assert.ok(mix(S, view(2, 30, 30)).sag.g < a / 3);
 });
 

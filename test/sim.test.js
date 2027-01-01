@@ -23,7 +23,7 @@ const nearest = (list, o) => [...list].sort((a, b) => Math.hypot(a.x - o.x, a.y 
 test('världar har allt som behövs och samma frö ger samma värld', () => {
   for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) for (const size of [64, 128, 224]) {
     const S = createWorld({ seed, size });
-    for (const t of Object.keys(INDUSTRY)) if (t !== 'bensin' || size > 64) assert.ok(byType(S, t).length, `${seed}/${size} saknar ${t}`);
+    for (const t of Object.keys(INDUSTRY)) if (t !== 'butik') if (t !== 'bensin' || size > 64) assert.ok(byType(S, t).length, `${seed}/${size} saknar ${t}`);
     assert.ok(S.towns.length === worldPlan(size).towns);
     assert.equal(new Set(S.towns.map(t => t.name)).size, S.towns.length);
     for (const t of S.towns) assert.ok(t.pop > 30, `${t.name} ${t.pop}`);

@@ -1,5 +1,5 @@
 // Kontrakt: leverera en viss mängd gods, resande eller post mellan två platser inom en viss tid och få en bonus utöver frakten.
-import { CARGO, INDUSTRY, TRIPS, LINK_RADIUS, sizeOfIndustry } from './data.js';
+import { isOutlet, CARGO, INDUSTRY, TRIPS, LINK_RADIUS, sizeOfIndustry } from './data.js';
 import { hashSeed, rand, randInt } from './rng.js';
 import * as sim from './sim.js';
 
@@ -13,7 +13,7 @@ const nice = n => { const k = n < 100 ? 10 : n < 500 ? 25 : 50; return Math.max(
 /** Allt som går att skriva kontrakt på just nu: gods från en källa till en mottagare, eller resande och post mellan två orter. month är vad som finns att köra per månad. */
 function trades(S) {
   const out = [], add = (a, b, c, month) => { const D = span(a, b); if (D >= DEALS.near && D <= DEALS.far && month >= 8) out.push({ a, b, c, month, D }); };
-  for (const a of S.industries) if (a.type !== 'bensin') {
+  for (const a of S.industries) if (!isOutlet(a)) {
     const D = INDUSTRY[a.type], c = D.out || Object.keys(D.recipe.out)[0], month = D.out ? a.prod : Math.max(a.last.made || 0, sim.potential(a));
     if (c === 'mat' || c === 'varor') { for (const t of S.towns) if (sim.shopsOf(t)) add(a, t, c, month); } else for (const b of S.industries) if (INDUSTRY[b.type].recipe?.in[c]) add(a, b, c, month);
   }

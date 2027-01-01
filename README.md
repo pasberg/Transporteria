@@ -16,7 +16,8 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Stopp kan läggas till och tas bort mitt i en rutt utan att fordonet börjar om.
 - Fåglar och fågelsträck som flyger förbi ibland, utom på vintern.
 - Årstider som syns på kartan och påverkar skörd, skogsbruk, resande, post och vägfordonens fart.
-- Egna fabriker och bensinstationer. De är dyra att bygga, men varorna därifrån är gratis att hämta.
+- Egna fabriker. De är dyra att bygga, men varorna därifrån är gratis att hämta.
+- Egna affärer och bensinstationer i orterna. De ger vinst på varje ton som orten köper, utöver betalningen för leveransen. Större orter köper mer, och bolagen delar på kunderna.
 - Slumpgenererad, kuperad värld i fem storlekar. Samma världsnamn ger samma karta, och storleken styr antalet orter och industrier.
 - Fem råvaror, fem förädlande industrier och byar som köper livsmedel och varor i affärer och bränsle på bensinstationer.
 - Byar med slumpade svenska ortsnamn som växer med gator och hus. Fler invånare ger fler passagerare och mer post. Orterna börjar olika stora och står nästan still utan transporter. De växer främst på ytan, och helst mot hållplatser, industrier och vägar. Med tiden kommer höghus i centrum, som mest en tredjedel av husen. Ju tätare orten är, desto mer trafik.
@@ -30,7 +31,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.
 - Industrier blir mätta. Den som får mer råvara än den hinner använda betalar mindre för frakten, tills lagret minskat.
 - Kontrakt på att leverera en viss mängd gods eller post mellan två platser inom en viss tid. De ger en bonus utöver den vanliga betalningen.
-- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar, bussar och tåg och konkurrerar om gods och resande. De byter upp sina fordon, flyttar resurser från mättade industrier och söker sig till spelarens bästa linjer. Vägarna är gemensamma, och spår från olika bolag kan korsas.
+- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar, bussar och tåg och konkurrerar om gods och resande. De byter upp sina fordon, öppnar affärer, flyttar resurser från mättade industrier och söker sig till spelarens bästa linjer. Vägarna är gemensamma, och spår från olika bolag kan korsas.
 - Tre svårighetsnivåer, Lätt, Normal och Svår, som väljs när världen skapas. De styr startkapital, fraktbetalning, drift, byggpriser och service.
 - Vägfordon får närtillägg för de första 12 rutorna, mest för passagerare och post. Tåg lönar sig bäst på långa sträckor med mycket last.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.
@@ -51,6 +52,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 | Raffinaderi | Råolja | Bränsle |
 | Fabrik | Stål + virke | Varor |
 | Bensinstation | Bränsle | |
+| Affär | Livsmedel och varor | |
 
 ## Köra lokalt
 

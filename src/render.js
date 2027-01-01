@@ -1,5 +1,5 @@
 import { Birds } from './birds.js';
-import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
+import { isOutlet, sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
 import { TW, TH, LV, iso, put, useSheet, makeSprites, themed, poly, SMOKE, turned, curve, SPILL, GLOW } from './sprites.js';
 import { drawVehicle } from './vehicles.js';
 import { inkOf } from './firm.js';
@@ -155,7 +155,7 @@ export class Renderer {
       if (S.occ[i]) g.globalAlpha = glass;
       if (S.occ[i] === 1) { const h = house.get(i); if (h) { if (slope[i]) put(g, P.found[w], sx, sy); const k = h.v + S.shade[i] * 4, L = h.s === 1 ? P.shop[w][r][h.l] : h.s === 2 ? P.church[w][r] : P.house[w][r][h.l]; put(g, L[k % L.length], sx, sy - (slope[i] ? LV : 0)); } }
       else if (S.occ[i] === 3) { const o = ind.get(i), c = o && outOf(o); if (o) { if (slope[i]) put(g, P.found[w], sx, sy); put(g, P.yard[c][Math.min(9, Math.ceil((o.stock[c] || 0) / STOCK_MAX * 9 - 0.05))], sx, sy - (slope[i] ? LV : 0)); } }
-      else if (S.occ[i] === 2) { const o = ind.get(i); const Q = o?.own ? this.skin : P; if (o?.type === 'bensin') put(g, Q.pump[w][r], sx, sy); else if (o) { put(g, Q.ind[w][r][o.type], sx, sy - 2 * TH); this.smoke(S, o, g, sx, sy - 2 * TH); } }
+      else if (S.occ[i] === 2) { const o = ind.get(i); const Q = o?.own ? this.skin : o?.co ? this.rskin?.get(o.co) || this.skin : P; if (o?.type === 'bensin') put(g, Q.pump[w][r], sx, sy); else if (o?.type === 'butik') put(g, Q.market[w][r], sx, sy); else if (o) { put(g, Q.ind[w][r][o.type], sx, sy - 2 * TH); this.smoke(S, o, g, sx, sy - 2 * TH); } }
       else {
         const s = st.get(i);
         if (s) { g.globalAlpha = this.glass ? 0.55 : 1; put(g, stOf(s, i).top, sx, sy); g.globalAlpha = 1; }
@@ -175,7 +175,7 @@ export class Renderer {
     if (ui.preview?.top) this.overlayTop(S, ui, g);
     if (ui.ghost) { // fabriken som ska byggas, halvt genomskinlig
       const T = ui.preview.tiles.map(i => this.view(i % n + 0.5, (i / n | 0) + 0.5)).sort((a, b) => b[0] + b[1] - a[0] - a[1])[0], x = (T[0] - T[1]) * TW, y = (T[0] + T[1] - 1) * TH - base[ui.preview.tiles[0]] * LV;
-      g.globalAlpha = 0.7; ui.ghost === 'bensin' ? put(g, this.skin.pump[0][r], x, y) : put(g, this.skin.ind[0][r][ui.ghost], x, y - 2 * TH); g.globalAlpha = 1;
+      g.globalAlpha = 0.7; ui.ghost === 'bensin' || ui.ghost === 'butik' ? put(g, this.skin[ui.ghost === 'bensin' ? 'pump' : 'market'][0][r], x, y) : put(g, this.skin.ind[0][r][ui.ghost], x, y - 2 * TH); g.globalAlpha = 1;
     }
     if (!this.still) { const [a, b] = this.proj(0, 0), [p, q] = this.proj(0, -1), l = Math.hypot(p - a, q - b); this.birds.update(dt, this.sea, { x: c.x, y: c.y, hw, hh }, [(p - a) / l, (q - b) / l]); this.birds.draw(g, c.z); }
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -385,7 +385,7 @@ export class Renderer {
       return [m(0), m(1), H.length - 1 - H.indexOf(s)];
     };
     if (L && z > 0.55) for (const s of S.stations) if (!s.co || ui.sel?.id === s.id) { const [x, y, up] = spot(s); if (!up && x > -160 && x < this.w + 160 && y > -40 && y < this.h + 40) load(x, y + 18, waitingAt(S, s)); }
-    if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, o.type === 'bensin' ? 46 : 84); if (o.type !== 'bensin' || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, o.own ? this.color : 'rgba(250,245,230,.93)', o.own ? inkOf(this.color) : '#3a342b', 11); }
+    if (L && z > 0.62) for (const o of S.industries) { const [x, y] = this.toScreen(o.x + sizeOfIndustry(o) / 2, o.y + sizeOfIndustry(o) / 2, isOutlet(o) ? 46 : 84); const hue = o.own ? this.color : this.rivals?.get(o.co); if (!isOutlet(o) || z > 1.1 || (ui.sel?.type === 'industry' && ui.sel.id === o.id)) sign(x, y, o.name, hue || 'rgba(250,245,230,.93)', hue ? inkOf(hue) : '#3a342b', 11); }
     const marks = ui.marks || [];
     for (const s of S.stations) if ((L && z > 0.8) || marks.includes(s.id) || (ui.pickKind === s.kind && !s.co)) { const [x, y, up] = spot(s), k = marks.indexOf(s.id); sign(x, y - up * 19, (k >= 0 ? k + 1 + '. ' : '') + s.name, s.co ? this.hue(s) : s.kind === 'road' ? '#f0c93a' : '#a63a26', s.co ? inkOf(this.hue(s)) : s.kind === 'road' ? '#2b2620' : '#fff', 11); }
     for (const d of S.depots) if ((L && z > 0.8) || (ui.pickKind === d.kind && !d.co) || (ui.sel?.type === 'depot' && ui.sel.id === d.id)) { const [x, y] = this.toScreen(d.i % S.size + 0.5, (d.i / S.size | 0) + 0.5, 40); sign(x, y, d.name, this.hue(d), inkOf(this.hue(d)), 11); }

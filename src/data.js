@@ -30,8 +30,14 @@ export const INDUSTRY = {
   raffinaderi:  { name: 'Raffinaderi',      recipe: { in: { olja: 1 }, out: { bransle: 1 } }, cap: 16, n: 1 },
   fabrik:       { name: 'Fabrik',           recipe: { in: { stal: 1, virke: 1 }, out: { varor: 2 } }, cap: 10, n: 2 },
   bensin:       { name: 'Bensinstation',    recipe: { in: { bransle: 1 }, out: {} }, cap: 3, size: 1 }, // en ruta stor, vid en väg. Orterna får dem när de växer
+  butik:        { name: 'Affär',            recipe: { in: { mat: 1, varor: 1 }, out: {} }, cap: 2, size: 1 }, // ägs av ett bolag och säljer livsmedel och varor var för sig
 };
 export const sizeOfIndustry = o => INDUSTRY[o.type].size || 2;
+/** Affärer och bensinstationer, som säljer till orten i stället för att tillverka. */
+export const isOutlet = o => INDUSTRY[o.type].size === 1;
+// Försäljning i egna affärer och bensinstationer. margin = vinst som andel av inköpspriset. En ort köper base + need per invånare, högst max ton om dagen, delat på dem som har varan inne.
+// plot = högsta huset som får lösas in för att ge plats åt en affär. hold = så många dagars försäljning får plats på hyllorna, men minst room ton. reach = längsta avståndet till ett hus.
+export const TRADE = { margin: { mat: 0.5, varor: 0.5, bransle: 0.3 }, base: { mat: 0, varor: 0, bransle: 0.8 }, need: { mat: 0.0006, varor: 0.0004, bransle: 0.0015 }, max: { mat: 2, varor: 2, bransle: 3 }, hold: 60, room: 40, reach: 3, plot: 4 };
 
 // Närtillägg: vägfordon får extra betalt för de första rutorna av en resa. Talen är andelar av taxan som läggs till.
 export const LOCAL = { tiles: 12, folk: 1.5, gods: 0.2 };
@@ -73,7 +79,7 @@ export const PRICE = {
   upgrade: { road: [15000, 40000], rail: [60000, 150000] }, // till nivå 2 och 3
   upkeep: { road: 40, rail: 120, stationRoad: 600, stationRail: 2400, platform: 300, tunnel: 400, depot: { road: 2000, rail: 4000 } }, // per år
   // Egna fabriker: byggpris, årlig drift som andel av priset och vad man får tillbaka vid försäljning
-  industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
+  industry: { sagverk: 300000, livsmedel: 350000, raffinaderi: 500000, stalverk: 600000, fabrik: 700000, butik: 90000, bensin: 60000 }, industryRun: 0.05, industrySell: 0.4,
   loanStep: 100000, loanMax: 1000000, interest: 0.05,
 };
 // Årlig service: andel av fordonets pris, dagar i verkstaden, hur många dagar i förväg ett tomt fordon får åka, hur länge ett lastat fordon väntar in en tom tur och när det börjar gå på halv fart

@@ -237,6 +237,8 @@ const shop = (l, v) => lot(l, g => SHOP[l](g, SHOPCOL[v], v));
 const church = v => lot(4, g => { const w = v ? '#d9b98a' : '#f2eee4'; flat(g, 0.02, 0.02, 0.98, 0.98, '#8fb05f'); box(g, 0.34, 0.32, 0.92, 0.68, 0, 18, w); windows(g, 0.34, 0.32, 0.92, 0.68, 3, 17, 1, 4, WHITE); gable(g, 0.34, 0.32, 0.92, 0.68, 18, 14, w, ROOF); box(g, 0.08, 0.34, 0.38, 0.66, 0, 38, w); windows(g, 0.08, 0.34, 0.38, 0.66, 24, 36, 1, 1, WHITE); hip(g, 0.08, 0.34, 0.38, 0.66, 38, 30, '#4f7468', 0.49); birch(g, 0.8, 0.88, 18, '#86ab50'); birch(g, 0.2, 0.9, 16, '#8db354'); });
 const pump = () => lot(2, g => { flat(g, 0.02, 0.02, 0.98, 0.98, '#a7a49c'); box(g, 0.08, 0.1, 0.5, 0.42, 0, 10, '#f0ece1', '#8b8a86'); shopfront(g, 0.08, 0.1, 0.5, 0.42, 9, own('#c8452f'), 3); for (const u of [0.42, 0.66]) { box(g, u, 0.66, u + 0.07, 0.76, 0, 7, own('#c8452f')); } box(g, 0.58, 0.68, 0.61, 0.71, 0, 17, '#8f9496'); box(g, 0.28, 0.52, 0.92, 0.9, 17, 20, own('#c8452f'), '#f5f1e6'); if (PASS !== 1) spot(at(0.9, 0.16), 0.02, 35, () => { const [x, y] = iso(...at(0.9, 0.16)); g.fillStyle = '#55595c'; g.fillRect(x - 0.8, y - 26, 1.6, 26); g.fillStyle = own('#c8452f'); g.beginPath(); g.roundRect(x - 5, y - 35, 10, 11, 2); g.fill(); g.fillStyle = '#fff'; g.fillRect(x - 3, y - 31, 6, 1.6); g.fillRect(x - 3, y - 28, 6, 1.6); }); });
 
+/** En affär som ägs av ett bolag: låg butik med markis, skylt på taket och varor utanför i bolagets färg. */
+const market = () => lot(2, g => { const c = own('#c8452f'); flat(g, 0.02, 0.02, 0.98, 0.98, '#c9c2b0'); box(g, 0.08, 0.08, 0.92, 0.7, 0, 17, '#efe9db', '#8b8a86'); shopfront(g, 0.08, 0.08, 0.92, 0.7, 11, c, 5); awning(g, 0.1, 0.9, 0.7, 11, c); box(g, 0.14, 0.58, 0.86, 0.66, 17, 27, c, mix(c, '#ffffff', 0.35)); box(g, 0.2, 0.16, 0.4, 0.34, 17, 21, '#b9b4a8'); box(g, 0.14, 0.82, 0.3, 0.92, 0, 5, '#a3713f', '#6fa84f'); box(g, 0.36, 0.82, 0.52, 0.92, 0, 5, '#a3713f', '#d9792b'); });
 const chimney = (g, u, v, z, h, c = '#a8604a') => { cyl(g, u, v, 0.055, z, z + h, c, '#3a3432'); };
 const pile = (g, u, v, r, h, col) => { if (PASS === 1) return; const C = at(u, v), [x, y] = iso(...C), w = r * TW * 1.4; spot(C, r * 0.7, h, () => { poly(g, [[x - w, y], [x - w * 0.2, y - h], [x + w * 0.1, y + w * 0.4]], shade(col, 1.15)); poly(g, [[x + w * 0.1, y + w * 0.4], [x - w * 0.2, y - h], [x + w, y]], shade(col, 0.8)); }); };
 function headframe(g, u, v, col) { if (PASS === 1) return; const C = at(u, v), [x, y] = iso(...C); spot(C, 0.12, 50, () => { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 9, y + 2); g.lineTo(x - 3, y - 46); g.lineTo(x + 3, y - 46); g.lineTo(x + 9, y + 2); g.moveTo(x - 7, y - 14); g.lineTo(x + 5, y - 30); g.moveTo(x + 7, y - 14); g.lineTo(x - 5, y - 30); g.moveTo(x + 3, y - 44); g.lineTo(x + 24, y + 2); g.stroke(); g.lineWidth = 1.8; g.beginPath(); g.arc(x, y - 47, 6, 0, 7); g.stroke(); }); }
@@ -510,17 +512,17 @@ export function makeSprites() {
   return P;
 }
 /** Allt som har företagets färg, på egna ark så att det kan bytas ut mitt i spelet: hållplatser, stationer och egna fabriker. */
-export async function themed(color, noInd = false) { // motspelare har inga egna fabriker
-  const first = pages.length, stS = memo(stationS), dep = {}, ind = [[], []], pump1 = [[], []]; newPage(); THEME = color; OWN = true;
+export async function themed(color, noInd = false) { // motspelare har inga egna fabriker, bara affärer och bensinstationer
+  const first = pages.length, stS = memo(stationS), dep = {}, ind = [[], []], pump1 = [[], []], shop1 = [[], []]; newPage(); THEME = color; OWN = true;
   for (let m = 0; m < 16; m++) for (let l = 1; l < 4; l++) { stS('road', m, l, true); stS('rail', m, l, true); stS('rail', m, l, false); }
   for (const k of ['road', 'rail']) dep[k] = [depotS(k, false), depotS(k, true)];
-  if (!noInd) for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
-    SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); SPAN = 2;
+  for (const w of [0, 1]) for (let q = 0; q < 4; q++) {
+    SNOW = !!w; TURN = q; SPAN = 1; pump1[w][q] = pump(); shop1[w][q] = market(); if (noInd) continue; SPAN = 2;
     ind[w][q] = Object.fromEntries(['stalverk', 'sagverk', 'livsmedel', 'raffinaderi', 'fabrik'].map(t => [t, sprite(160, 150, 74, 78, g => scene(g, () => IND[t](g)))]));
   }
   SNOW = false; TURN = 0; SPAN = 1; OWN = false; cy = SHEET;
   const mine = pages.slice(first); await Promise.all(mine.map(bake)); for (const p of mine) if (p.full !== p.cv) p.cv.width = p.cv.height = 1;
-  return { stS, dep, ind, pump: pump1, drop() { for (const p of mine) { pages.splice(pages.indexOf(p), 1); if (p.full !== p.cv) { p.full.close(); p.half.close(); } } } };
+  return { stS, dep, ind, pump: pump1, market: shop1, drop() { for (const p of mine) { pages.splice(pages.indexOf(p), 1); if (p.full !== p.cv) { p.full.close(); p.half.close(); } } } };
 }
 function memo(f) { const c = {}; return (...a) => (c[a.join()] ??= f(...a)); }
 

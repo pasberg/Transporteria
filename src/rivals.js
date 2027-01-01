@@ -1,5 +1,5 @@
 // Motspelarna: upp till tre datorstyrda bolag med egen kassa. De kör på väg och järnväg, efter samma regler och priser som spelaren (se as i sim.js).
-import { CARGO, INDUSTRY, MODELS, PRICE, levelOf, TRIPS, HOUSE_POP, RADIUS, WAGON, TILE_WAGONS, sizeOfIndustry } from './data.js';
+import { isOutlet, radiusOf, CARGO, INDUSTRY, MODELS, PRICE, levelOf, TRIPS, HOUSE_POP, RADIUS, WAGON, TILE_WAGONS, sizeOfIndustry } from './data.js';
 import { COLORS } from './firm.js';
 import { hashSeed, randInt } from './rng.js';
 import { neighbor } from './world.js';
@@ -35,6 +35,7 @@ export function think(S, r) {
     tend(S, r); if (S.money < 0 && !rescue(S, r)) { close(S, r); news.push(`${r.firm.name} har gått i konkurs. Spåren är borta, men vägarna ligger kvar och får rivas.`); return; }
     if (S.loan && S.money > 250000) sim.borrow(S, -1);
     if (!r.lines.length && !S.loan) { sim.borrow(S, 1); sim.borrow(S, 1); }
+    const shop = trade(S, r); if (shop) news.push(`${r.firm.name} har öppnat ${shop.type === 'butik' ? 'en affär' : 'en bensinstation'} i ${sim.byId(S.towns, shop.town).name}.`);
     const full = count(S, r) >= g.fleet; if (renew(S, r, full)) return; // full vagnpark: då byggs bara järnväg
     if ((full || !expand(S, r)) && S.day >= r.next) { const l = open(S, r, full); r.next = S.day + (l ? g.pause : 12); if (l && r.lines.length === 1) news.push(`${r.firm.name} har öppnat sin första linje, ${l.name}.`); }
   });
@@ -75,9 +76,23 @@ function rescue(S, r) {
 }
 /** Lägger ner bolaget. */
 export function close(S, r) {
-  sim.as(S, r, () => { for (const l of r.lines) if (l.rail) scrap(S, l); });
+  sim.as(S, r, () => { for (const l of r.lines) if (l.rail) scrap(S, l); for (const o of S.industries.filter(q => q.co === r.id)) sim.sellIndustry(S, o); });
   S.vehicles = S.vehicles.filter(v => v.co !== r.id); S.stations = S.stations.filter(s => s.co !== r.id); S.depots = S.depots.filter(d => d.co !== r.id);
   r.closed = S.day; r.lines = []; sim.refreshStations(S);
+}
+
+/** Öppnar en affär eller bensinstation där en linje redan levererar, när orten köper så mycket att den betalar sig. Säljer dem som gått dåligt i ett år. */
+export function trade(S, r) {
+  for (const o of S.industries.filter(q => q.co === r.id)) if (o.lastYear !== undefined && o.lastYear < PRICE.industry[o.type] * PRICE.industryRun && S.day - o.open > 730) sim.sellIndustry(S, o);
+  if (S.day < (r.shop ?? 365)) return null; r.shop = S.day + 60;
+  for (const l of r.lines) {
+    if (!['mat', 'varor', 'bransle'].includes(l.c)) continue; const type = l.c === 'bransle' ? 'bensin' : 'butik', s = sim.byId(S.stations, l.ends[1]), price = PRICE.industry[type]; if (!s || S.money < price * 2.5) continue;
+    const town = sim.byId(S.towns, type === 'butik' ? s.cat.shopTown : s.cat.inds.map(id => sim.byId(S.industries, id)).find(o => o?.type === 'bensin')?.town); if (!town || S.industries.some(o => o.co === r.id && o.type === type && o.town === town.id)) continue;
+    const year = sim.demand(S, { type, town: town.id, input: {} }, l.c) * 365 * sim.profitOf(S, l.c) - price * PRICE.industryRun; if (year < price * 0.07) continue;
+    const n = S.size, R = radiusOf(s), x0 = s.i % n, y0 = s.i / n | 0, L = []; for (let y = y0 - R; y <= y0 + R; y++) for (let x = x0 - R; x <= x0 + R; x++) if (x > 0 && y > 0 && x < n - 1 && y < n - 1) L.push(y * n + x);
+    for (const i of L.sort((a, b) => (S.occ[a] ? 9 : 0) + dist(S, a, s.i) - (S.occ[b] ? 9 : 0) - dist(S, b, s.i) || a - b)) if ((S.occ[i] || !sim.capsRoad(S, i)) && sim.canIndustry(S, type, i).ok) { const o = sim.buildIndustry(S, type, i).industry; o.town = town.id; o.open = S.day; r.shop = S.day + 365; return o; }
+  }
+  return null;
 }
 
 const model = (S, c) => MODELS.filter(m => m.kind === 'road' && m.cargo.includes(c) && m.year <= sim.yearOf(S)).at(-1);
@@ -157,9 +172,9 @@ export function ideas(S, r) {
       out.push({ key, a, b, c, m, w, len, rail: true, tot, score: per / tot * near * like(c) * lure(a, b) * feeds(a) * 1.5, roi: per / tot });
     }
   };
-  for (const a of S.industries) if (!a.own && a.type !== 'bensin') {
+  for (const a of S.industries) if (!a.own && !isOutlet(a)) {
     const D = INDUSTRY[a.type], c = D.out || Object.keys(D.recipe.out)[0], made = D.out ? a.prod : Math.max(a.last.made, sim.potential(a)), left = (Math.max(0, made - a.last.moved) + (hunt && taken(a) ? Math.min(made, a.last.moved) * hunt : 0)) * 12 * 0.9;
-    for (const b of S.industries) if (!b.own && INDUSTRY[b.type].recipe?.in[c]) { add(a, b, c, left); rail(a, b, c, left); }
+    for (const b of S.industries) if (!b.own && b.type !== 'butik' && INDUSTRY[b.type].recipe?.in[c]) { add(a, b, c, left); rail(a, b, c, left); }
     if (c === 'mat' || c === 'varor') for (const t of S.towns) if (sim.shopsOf(t)) { add(a, t, c, left); rail(a, t, c, left); }
   }
   const stops = t => S.stations.filter(s => s.cat.towns.some(q => q.id === t.id)).length, big = S.towns.filter(t => t.pop > 90).map(t => [t, 1 + stops(t) * 0.4]);

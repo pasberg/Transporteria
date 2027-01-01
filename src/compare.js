@@ -2,8 +2,8 @@
 const NS = 'http://www.w3.org/2000/svg', W = 340, H = 190, L = 46, R = 12, T = 10, B = 24, DASH = ['', '7 4', '2 4', '10 3 2 3'];
 const YEAR = 365.25, full = n => Math.round(n).toLocaleString('sv-SE');
 const short = n => { const a = Math.abs(n); return a >= 1e6 ? (n / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: 1 }) + ' mn' : a >= 1e4 ? full(n / 1000) + ' tkr' : full(n); };
-const OPS = ['frakt', 'bonus', 'inkop', 'drift', 'service', 'underhall', 'ranta'];
-export const income = l => (l.frakt || 0) + (l.bonus || 0);
+const OPS = ['frakt', 'handel', 'bonus', 'inkop', 'drift', 'service', 'underhall', 'ranta'];
+export const income = l => (l.frakt || 0) + (l.handel || 0) + (l.bonus || 0);
 /** Årets resultat före byggen och fordonsköp. */
 export const earned = l => OPS.reduce((a, k) => a + (l[k] || 0), 0);
 
