@@ -100,3 +100,9 @@ test('motspelarna har samma ekonomi som spelaren på alla nivåer, även i äldr
   }
   assert.ok(GRIT.latt.pause > GRIT.normal.pause && GRIT.normal.pause > GRIT.svar.pause && GRIT.latt.fleet < GRIT.normal.fleet && GRIT.normal.fleet < GRIT.svar.fleet);
 });
+
+test('motspelarna byter till nyare lastbilar, får fler fordon med åren och klarar två tåg på samma bana', () => {
+  const S = copy(), r = S.rivals.find(q => q.lines.some(l => !l.rail && !['pass', 'post'].includes(l.c))); S.day = 365 * 5.02; r.money = 3e6; const m0 = Math.max(...S.rivals.map(q => sim.figures(S, q.id)[1]));
+  for (let k = 0; k < 20 * 500 && !of(S.vehicles, r).some(v => v.model === 'last2'); k++) { r.money = Math.max(r.money, 2e6); sim.tick(S); S.events = []; } assert.ok(of(S.vehicles, r).some(v => v.model === 'last2')); assert.ok(sim.figures(S, r.id)[1] >= m0 / 2);
+  assert.ok(GRIT.latt.hunt < GRIT.normal.hunt && GRIT.normal.hunt < GRIT.svar.hunt);
+});

@@ -113,3 +113,11 @@ test('trafik genom tunnel i kuperad terräng', () => {
   day(S, 150, () => { for (const v of S.vehicles) { if (v.trail.at(-1) >= n * n) under++; if (v.state === 'load') at.set(v.id, new Set([...(at.get(v.id) || []), v.cur])); } });
   assert.ok(under > 0); assert.ok(S.vehicles.every(v => at.get(v.id)?.size === 2));
 });
+
+test('två spår intill varandra: en bil som står på det första släpps över det andra, så att tåget inte blockeras', () => {
+  const { S } = flat(), n = S.size, at = (x, y) => y * n + x; S.money = 1e8;
+  const s = [[10, 25], [32, 25]].map(([x, y]) => sim.placeStation(S, 'road', at(x, y)).station); assert.ok(sim.build(S, 'road', s[0].i, s[1].i).ok);
+  const rails = [20, 21].map(x => { const s = [5, 45].map(y => sim.placeStation(S, 'rail', at(x, y), { len: 2, dir: 0 }).station); for (let y = 5; y < 45; y++) assert.ok(sim.build(S, 'rail', at(x, y), at(x, y + 1)).ok); return s.map(q => q.id); }); assert.ok([20, 21].every(x => S.rail[at(x, 25)] && S.road[at(x, 25)]), 'två övergångar i rad');
+  rails.forEach((ids, k) => sim.addVehicle(S, 'lok1', ['pass', 'pass'], k ? [...ids].reverse() : ids, false)); for (let k = 0; k < 14; k++) { sim.addVehicle(S, 'last1', ['kol'], k % 2 ? [s[1].id, s[0].id] : s.map(q => q.id), false); for (let q = 0; q < 30; q++) sim.tick(S); }
+  let worst = 0; const still = new Map(); for (let k = 0; k < 20 * 500; k++) { sim.tick(S); S.events = []; for (const v of S.vehicles) { const p = v.trail.at(-1) + v.p; const o = still.get(v.id); if (!o || o[0] !== p || v.state !== 'move') still.set(v.id, [p, S.day]); else worst = Math.max(worst, S.day - o[1]); } } assert.ok(worst < 30, `stod still ${worst} dagar`);
+});

@@ -27,5 +27,5 @@ test('upptagna namn ersätts med näst bästa, och stationer paras ihop', () => 
 
 test('gamla sparfiler får de nya namnen en gång', () => {
   const { S } = world(); sim.placeStation(S, 'road', at(40, 41)); sim.placeStation(S, 'road', at(40, 45)); S.stations.forEach((s, k) => { s.name = ['Åby', 'Åby torg'][k]; });
-  assert.deepEqual(deserialize(serialize(S)).stations.map(s => s.name), ['Åby', 'Åby torg']); S.ver = 3; const Z = deserialize(serialize(S)); assert.deepEqual(Z.stations.map(s => s.name), ['Åby torg', 'Åby södra']); assert.equal(Z.ver, 6);
+  assert.deepEqual(deserialize(serialize(S)).stations.map(s => s.name), ['Åby', 'Åby torg']); S.ver = 3; const Z = deserialize(serialize(S)); assert.deepEqual(Z.stations.map(s => s.name), ['Åby torg', 'Åby södra']); assert.equal(Z.ver, 7);
 });

@@ -52,7 +52,7 @@ function sprite(w, h, ox, oy, draw, own) {
   if (!pages.length) newPage();
   if (cx + W > SHEET) { cx = 0; cy += rowH + 4; rowH = 0; }
   if (cy + H > SHEET) newPage();
-  const p = pages[pages.length - 1], g = p.g; p.dirty = true;
+  const p = pages[pages.length - 1], g = p.g; p.dirty = true; p.ver = (p.ver || 0) + 1; if (live) later(p);
   g.save(); g.beginPath(); g.rect(cx, cy, W, H); g.clip(); g.translate(cx, cy); g.scale(res, res); g.translate(ox, oy); draw(g); g.restore();
   const s = { p, x: cx, y: cy, W, H, w, h, ox, oy }; cx += W + 4; rowH = Math.max(rowH, H);
   return s;
@@ -69,8 +69,16 @@ async function bake(p) {
   } catch { p.full = p.half = p.cv; }
   p.baking = false;
 }
+let live = false;
+/** Bilder som ritas under spelets gång hamnar på ett nytt ark. Det bakas om när inget nytt kommit på en stund, annars måste hela arket skickas till grafikkortet gång på gång. */
+function later(p) {
+  clearTimeout(p.timer); p.timer = setTimeout(async () => {
+    if (!p.dirty) return; const v = p.ver, n = SHEET / 2; let a, b; try { [a, b] = await Promise.all([createImageBitmap(p.cv), createImageBitmap(p.cv, { resizeWidth: n, resizeHeight: n, resizeQuality: 'high' })]); } catch { return; }
+    if (v !== p.ver || !p.dirty) { a.close(); b.close(); return; } p.full?.close?.(); p.half?.close?.(); p.full = a; p.half = b; p.dirty = false;
+  }, 700);
+}
 /** Baka arken till bitmappar, körs innan spelet startar. */
-export const bakeAll = async () => { await Promise.all(pages.filter(p => p.dirty).map(bake)); for (const p of pages) if (p.full !== p.cv) p.cv.width = p.cv.height = 1; cy = SHEET; return pages.length; }; // ritytorna behövs inte längre
+export const bakeAll = async () => { await Promise.all(pages.filter(p => p.dirty).map(bake)); for (const p of pages) if (p.full !== p.cv) p.cv.width = p.cv.height = 1; cy = SHEET; live = true; return pages.length; }; // ritytorna behövs inte längre
 /** Välj upplösning inför en bildruta. scale = skärmpixlar per världspixel. */
 export function useSheet(scale) { small = scale <= 1; }
 
@@ -120,11 +128,10 @@ function cyl(g, u, v, r, z0, z1, col, top) {
 let SL = 0;
 const zAt = (u, v) => { const c = k => (SL >> k & 1); return LV * ((c(0) * (1 - u) + c(1) * u) * (1 - v) + (c(3) * (1 - u) + c(2) * u) * v); };
 const sloped = (sl, f) => { SL = sl; const r = f(); SL = 0; return r; };
-const lit = (du, dv) => 1 + (du * 0.13 + dv * 0.05) / LV; // ljuset kommer från vänster
 function tile(g, col) {
   const z = [0, 1, 2, 3].map(k => LV * (SL >> k & 1)), C = [[0, -0.5 - z[0]], [TW + 0.8, TH - z[1]], [0, 2 * TH + 0.5 - z[2]], [-TW - 0.8, TH - z[3]]];
   if (!SL) return poly(g, C, col);
-  const tone = (du, dv) => shade(col, lit(du, dv));
+  const tone = () => col; // ljuset läggs på efteråt och tonar mjukt mellan rutorna, se lights
   const tri = z[0] === z[2] ? [[0, 1, 2, z[1] - z[0], z[2] - z[1]], [0, 2, 3, z[2] - z[3], z[3] - z[0]]] : [[0, 1, 3, z[1] - z[0], z[3] - z[0]], [1, 2, 3, z[2] - z[3], z[2] - z[1]]];
   poly(g, C, tone(tri[0][3], tri[0][4]));
   for (const [a, b, c, du, dv] of tri) poly(g, [C[a], C[b], C[c]], tone(du, dv));
@@ -247,25 +254,36 @@ const IND = { // rutmått 0..2
 };
 export const SMOKE = { stalverk: [0.3, 0.3, 62], sagverk: [1.65, 0.45, 40], livsmedel: [1.6, 0.4, 44], raffinaderi: [1.1, 0.35, 60], fabrik: [0.6, 0.25, 54] };
 
-/** Spårets kurva genom en ruta från A till B. bits säger vilka ändar som går diagonalt i stället för rakt in. Används både när banan ritas och när fordon körs. */
-export function curve(A, B, C, bits, t) {
+/** Spårets kurva genom en ruta från A till B. bits säger vilka ändar som går diagonalt i stället för rakt in. Används både när banan ritas och när fordon körs.
+ *  la och lb: svängen är vid och börjar redan i rutan intill. Kanten flyttas då åt det hållet och banan går snett över den. */
+export const SHIFT = 1 - Math.sqrt(0.75); // en cirkelbåge med radien en ruta, sedd en halv ruta från där den börjar
+export function curve(A, B, C, bits, t, la, lb) {
+  if (la || lb) {
+    const bend = Math.abs(A[0] - B[0]) > 0.1 && Math.abs(A[1] - B[1]) > 0.1, sg = bend ? 1 : -1, r = 1 - t;
+    const end = (E, l) => [E[0] + (l ? l[0] * SHIFT : 0), E[1] + (l ? l[1] * SHIFT : 0)], a = end(A, la), b = end(B, lb), D = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const grip = (E, p, l, k) => { const i = [(C[0] - E[0]) * 2, (C[1] - E[1]) * 2], h = D * (l ? 1 / 3 : bend ? 0.42 : 1 / 3); return bits & k ? [p[0] + (A[0] + B[0] - 2 * E[0]) / 3, p[1] + (A[1] + B[1] - 2 * E[1]) / 3] : l ? [p[0] + h * (i[0] * 0.866 + sg * l[0] * 0.5), p[1] + h * (i[1] * 0.866 + sg * l[1] * 0.5)] : [p[0] + h * i[0], p[1] + h * i[1]]; };
+    const P = grip(A, a, la, 1), Q = grip(B, b, lb, 2); return [c => r ** 3 * a[c] + 3 * r * r * t * P[c] + 3 * r * t * t * Q[c] + t ** 3 * b[c], c => 3 * r * r * (P[c] - a[c]) + 6 * r * t * (Q[c] - P[c]) + 3 * t * t * (b[c] - Q[c])];
+  }
   const P = c => (bits & 1 ? A[c] + (B[c] - A[c]) / 3 : A[c] + (C[c] - A[c]) * 2 / 3), Q = c => (bits & 2 ? B[c] + (A[c] - B[c]) / 3 : B[c] + (C[c] - B[c]) * 2 / 3), r = 1 - t;
   return [c => r ** 3 * A[c] + 3 * r * r * t * P(c) + 3 * r * t * t * Q(c) + t ** 3 * B[c], c => 3 * r * r * (P(c) - A[c]) + 6 * r * t * (Q(c) - P(c)) + 3 * t * t * (B[c] - Q(c))];
 }
 const EDGE = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]]; // N E S W
 const pairs = m => { const e = [0, 1, 2, 3].filter(d => m & (1 << d)), out = []; if (e.length === 1) out.push([e[0], -1]); for (let a = 0; a < e.length; a++) for (let b = a + 1; b < e.length; b++) out.push([e[a], e[b]]); return out; };
-let BITS = 0; // vilka kanter i en sväng som fortsätter diagonalt
+let BITS = 0, WIDE = 0; // vilka kanter i en sväng som fortsätter diagonalt, och åt vilket håll en vid sväng flyttar dem: 1-4 per kant, den andra gånger 5
+let ROUND = false; // vägar får en rundad ände
+const LEANS = [undefined, [0, -1], [1, 0], [0, 1], [-1, 0]];
 function strokeNet(g, m, offs, width, col, dash) {
   g.lineWidth = width; g.strokeStyle = col; g.setLineDash(dash || []); g.lineCap = 'butt';
   for (const [a, b] of pairs(m)) for (const o of offs) {
-    g.beginPath();
-    for (let k = 0; k <= 8; k++) {
-      const t = k / 8, A = EDGE[a], B = b < 0 ? [0.5, 0.5] : EDGE[b], [q, dq] = curve(A, B, [0.5, 0.5], BITS, t);
+    const P = []; g.beginPath();
+    for (let k = 0; k <= 12; k++) {
+      const t = k / 12, A = EDGE[a], B = b < 0 ? [0.5, 0.5] : EDGE[b], [q, dq] = curve(A, B, [0.5, 0.5], BITS, t, LEANS[WIDE % 5], LEANS[WIDE / 5 | 0]);
       let du = dq(0), dv = dq(1); if (!du && !dv) { du = 0.5 - A[0]; dv = 0.5 - A[1]; }
       const l = Math.hypot(du, dv) || 1, pu = q(0) - dv / l * o, pv = q(1) + du / l * o, p = iso(pu, pv, zAt(pu, pv));
-      k ? g.lineTo(...p) : g.moveTo(...p);
+      P.push(p);
     }
-    g.stroke();
+    if (SL && !dash) for (const [e, f] of [[P[0], P[1]], [P[12], P[11]]].slice(0, b < 0 ? 1 : 2)) { const l = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1, x = (e[0] - f[0]) / l, y = (e[1] - f[1]) / l; e[0] += x * 3; e[1] += y * 3; } // täcker hacket där lutningen ändras
+    P.forEach((p, k) => (k ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); if (ROUND && b < 0 && !dash) { const [x, y] = iso(0.5, 0.5, zAt(0.5, 0.5)); g.fillStyle = col; g.beginPath(); g.ellipse(x, y, width * 0.62, width * 0.4, 0, 0, 7); g.fill(); } // rundad vägände
   }
   g.setLineDash([]);
 }
@@ -274,9 +292,9 @@ function roadS(m, town, br) {
   return sprite(68, br ? 60 : 53, 34, 17, g => {
     if (br) bridge(g, m);
     if (m === 0) flat(g, 0.3, 0.3, 0.7, 0.7, '#6d6c69');
-    if (town) { strokeNet(g, m, [0], 23.5, '#a39c8b'); strokeNet(g, m, [0], 22.5, '#cfc8b7'); }
-    else { if (!br) strokeNet(g, m, [0], 21, 'rgba(120,105,70,.35)'); strokeNet(g, m, [0], 18.5, br ? '#6b5f50' : '#b3a680'); }
-    strokeNet(g, m, [0], 16, town ? '#59595c' : '#64625e'); strokeNet(g, m, [0], 14.6, town ? '#66666a' : '#72706b');
+    ROUND = true; if (town) { strokeNet(g, m, [0], 23.5, '#a39c8b'); strokeNet(g, m, [0], 22.5, '#cfc8b7'); }
+    else { if (!br) for (const w of [24, 22, 20]) strokeNet(g, m, [0], w, 'rgba(128,112,74,.16)'); strokeNet(g, m, [0], 18, br ? '#6b5f50' : '#b3a680'); }
+    strokeNet(g, m, [0], 16, town ? '#59595c' : '#64625e'); strokeNet(g, m, [0], 14.6, town ? '#66666a' : '#72706b'); ROUND = false;
     if ([5, 10, 3, 6, 9, 12].includes(m)) strokeNet(g, m, [0], 1, '#e8e2cc', [4, 4]);
   });
 }
@@ -284,7 +302,7 @@ function railS(m, br, cross) {
   return sprite(68, br ? 60 : 53, 34, 17, g => {
     if (br) bridge(g, m);
     if (m === 0) flat(g, 0.35, 0.35, 0.65, 0.65, '#94897a');
-    if (!cross) { strokeNet(g, m, [0], 15.5, 'rgba(110,98,80,.45)'); strokeNet(g, m, [0], 13.5, '#aa9f8d'); }
+    if (!cross) { for (const w of [18, 16.5, 15]) strokeNet(g, m, [0], w, 'rgba(110,98,80,.2)'); strokeNet(g, m, [0], 13.5, '#a69b89'); strokeNet(g, m, [0], 11.5, '#b0a593'); }
     strokeNet(g, m, [0], 10, '#66503c', [2, 3]);
     strokeNet(g, m, [-0.09, 0.09], 1.5, '#3f4347'); strokeNet(g, m, [-0.09, 0.09], 0.6, '#cfd4d6');
   });
@@ -359,23 +377,37 @@ const SEASONS = [ // färger per årstid: vinter, vår, sommar, höst. [gräs, s
   { grass: ['#aeb060', '#aaac5c', '#b2b464', '#a8aa5a'], wood: ['#a09355', '#9c8f51', '#a49759', '#9a8d4f'], field: ['#dcb651', '#c9ab66'], furrow: 'rgba(140,100,35,.32)' },
 ];
 export const SPILL = [-1, 4, 5, 0, 1, 2, 3, 2.5]; // vilken mark som tonar in över vilken: högre tal läggs över lägre
+/** Synliga bildpunkter på en ruta med lutningen sl: plats i bilden och läge (u, v) i rutan. */
+function surface(sl, W, H, OX, OY, edge = 0.03) {
+  const z = [0, 1, 2, 3].map(k => LV * (sl >> k & 1)), C = [[0, -z[0], 0, 0], [TW, TH - z[1], 1, 0], [0, 2 * TH - z[2], 1, 1], [-TW, TH - z[3], 0, 1]];
+  const tri = z[0] === z[2] ? [[0, 1, 2, z[1] - z[0], z[2] - z[1]], [0, 2, 3, z[2] - z[3], z[3] - z[0]]] : [[0, 1, 3, z[1] - z[0], z[3] - z[0]], [1, 2, 3, z[2] - z[3], z[2] - z[1]]];
+  const px = []; // synliga bildpunkter: plats, läge i rutan och ljus
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const X = x + 0.5 - OX, Y = y + 0.5 - OY; let best = null;
+    for (const [a, b, c] of tri) {
+      const [A, B, D] = [C[a], C[b], C[c]], q = (B[1] - D[1]) * (A[0] - D[0]) + (D[0] - B[0]) * (A[1] - D[1]); if (Math.abs(q) < 20) continue;
+      const l = ((B[1] - D[1]) * (X - D[0]) + (D[0] - B[0]) * (Y - D[1])) / q, m = ((D[1] - A[1]) * (X - D[0]) + (A[0] - D[0]) * (Y - D[1])) / q, o = 1 - l - m, least = Math.min(l, m, o);
+      if (least >= -edge && (!best || least > best[0])) best = [least, l * A[2] + m * B[2] + o * D[2], l * A[3] + m * B[3] + o * D[3]];
+    }
+    if (best) px.push([(y * W + x) * 4, best[1], best[2], 1]);
+  }
+  return px;
+}
+/** Ljus och skugga på marken: en bild per hörn som är starkast där och tonar ut mot de andra. Fyra lagda på varandra ger en mjuk övergång över rutan, och grannen fortsätter där den slutar. */
+export const GLOW = 0.34;
+function lights() {
+  const W = 68, H = 56, OX = 34, OY = 19, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true }), im = g.createImageData(W, H);
+  return [[18, 34, 52], [255, 250, 205]].map(col => many2(15, sl => { const px = surface(sl, W, H, OX, OY, 0); return many2(4, k => {
+    im.data.fill(0); for (const [i, u, v] of px) { const a = k === 1 || k === 2 ? u : 1 - u, b = k > 1 ? v : 1 - v; im.data.set([...col, Math.max(0, Math.min(1, a)) * Math.max(0, Math.min(1, b)) * GLOW * 255], i); }
+    g.putImageData(im, 0, 0); return sprite(W, H, OX, OY, q => q.drawImage(cv, -OX, -OY, W, H), 1);
+  }); }));
+}
 /** Mjuka övergångar mellan marktyper. Bild 0-3 tonar från kanterna N, O, S, V och 4-7 från hörnen N, O, S, V. Ljuset följer lutningen. */
 function blends(cols, reach = 0.72) {
   const W = 68, H = 56, OX = 34, OY = 19, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', { willReadFrequently: true }), im = g.createImageData(W, H);
   const smooth = d => { const t = Math.max(0, Math.min(1, 1 - d / reach)); return t * t * (3 - 2 * t); }, all = many2(cols.length, () => many2(15, () => []));
   for (let sl = 0; sl < 15; sl++) {
-    const z = [0, 1, 2, 3].map(k => LV * (sl >> k & 1)), C = [[0, -z[0], 0, 0], [TW, TH - z[1], 1, 0], [0, 2 * TH - z[2], 1, 1], [-TW, TH - z[3], 0, 1]];
-    const tri = z[0] === z[2] ? [[0, 1, 2, z[1] - z[0], z[2] - z[1]], [0, 2, 3, z[2] - z[3], z[3] - z[0]]] : [[0, 1, 3, z[1] - z[0], z[3] - z[0]], [1, 2, 3, z[2] - z[3], z[2] - z[1]]];
-    const px = []; // synliga bildpunkter: plats, läge i rutan och ljus
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const X = x + 0.5 - OX, Y = y + 0.5 - OY; let best = null;
-      for (const [a, b, c, du, dv] of tri) {
-        const [A, B, D] = [C[a], C[b], C[c]], q = (B[1] - D[1]) * (A[0] - D[0]) + (D[0] - B[0]) * (A[1] - D[1]); if (Math.abs(q) < 20) continue;
-        const l = ((B[1] - D[1]) * (X - D[0]) + (D[0] - B[0]) * (Y - D[1])) / q, m = ((D[1] - A[1]) * (X - D[0]) + (A[0] - D[0]) * (Y - D[1])) / q, o = 1 - l - m, least = Math.min(l, m, o);
-        if (least > -0.03 && (!best || least > best[0])) best = [least, l * A[2] + m * B[2] + o * D[2], l * A[3] + m * B[3] + o * D[3], lit(du, dv)];
-      }
-      if (best) px.push([(y * W + x) * 4, best[1], best[2], best[3]]);
-    }
+    const px = surface(sl, W, H, OX, OY);
     for (let k = 0; k < 8; k++) {
       const alpha = px.map(([, u, v]) => { const [cu, cv2] = [[0, 0], [1, 0], [1, 1], [0, 1]][k & 3]; if (k > 3) return smooth(Math.hypot(u - cu, v - cv2)); const d = [v, 1 - u, 1 - v, u][k], a = k & 1 ? v : u; return smooth(d + 0.18 * reach * Math.sin(Math.PI * a) * Math.sin(a * 9 + k * 2.1)); });
       cols.forEach((col, c) => {
@@ -464,13 +496,16 @@ export function makeSprites() {
   for (let se = 0; se < 4; se++) P.forest[se] = forest(se);
   P.found = many(2, w => { SNOW = !!w; const r = sprite(72, 54, 36, 17, g => box(g, 0.02, 0.02, 0.98, 0.98, 0, LV, '#a39c8c', '#b3ac9a')); SNOW = false; return r; });
   P.yard = Object.fromEntries(Object.keys(CARGO).map(c => [c, many(10, n => sprite(76, 62, 36, 26, g => scene(g, () => yard(g, c, n))))]));
-  const bent = (b, f) => { BITS = b; const r = f(); BITS = 0; return r; };
-  P.roadS = memo((m, town, br, sl, b) => sloped(sl, () => bent(b, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b) => sloped(sl, () => bent(b, () => railS(m, br, x))));
+  const bent = (b, w, f) => { BITS = b; WIDE = w; const r = f(); BITS = WIDE = 0; return r; };
+  P.light = lights();
+  P.roadS = memo((m, town, br, sl, b, w = 0) => sloped(sl, () => bent(b, w, () => roadS(m, town, br)))); P.railS = memo((m, br, x, sl, b, w = 0) => sloped(sl, () => bent(b, w, () => railS(m, br, x))));
   for (let m = 0; m < 16; m++) { // alla väg- och spårformer i förväg, så att arken är klara från start
     for (let b = 0; b < ([3, 6, 9, 12].includes(m) ? 4 : 1); b++) {
-      for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl, b); P.roadS(m, true, false, sl, b); P.railS(m, false, false, sl, b); if (m === 5 || m === 10) P.railS(m, false, true, sl, b); }
-      P.roadS(m, false, true, 0, b); P.railS(m, true, false, 0, b);
+      for (let sl = 0; sl < 15; sl++) { P.roadS(m, false, false, sl, b, 0); P.roadS(m, true, false, sl, b, 0); P.railS(m, false, false, sl, b, 0); if (m === 5 || m === 10) P.railS(m, false, true, sl, b, 0); }
+      P.roadS(m, false, true, 0, b, 0); P.railS(m, true, false, 0, b, 0);
     }
+    const E = [0, 1, 2, 3].filter(d => m >> d & 1), turn = (E[0] + E[1]) % 2; if (E.length === 2) for (const a of turn ? [0, E[1] + 1] : [0, (E[0] + 1) % 2 + 1, (E[0] + 1) % 2 + 3]) for (const c of turn ? [0, E[0] + 1] : [0, (E[0] + 1) % 2 + 1, (E[0] + 1) % 2 + 3]) if (a || c) // vida svängar på plan mark
+      for (const b of turn ? [0, 1, 2].filter(b => !(b === 1 && a) && !(b === 2 && c)) : [0]) { P.roadS(m, false, false, 0, b, a + c * 5); P.roadS(m, true, false, 0, b, a + c * 5); P.railS(m, false, false, 0, b, a + c * 5); }
   }
   return P;
 }

@@ -1,6 +1,7 @@
 import { Birds } from './birds.js';
 import { sizeOfIndustry, CARGO, INDUSTRY, STOCK_MAX, WATER, FOREST, MOUNTAIN, BOG, ROCK, RADIUS } from './data.js';
-import { TW, TH, LV, iso, put, useSheet, makeSprites, themed, orientedBox, poly, SMOKE, turned, curve, SPILL } from './sprites.js';
+import { TW, TH, LV, iso, put, useSheet, makeSprites, themed, poly, SMOKE, turned, curve, SPILL, GLOW } from './sprites.js';
+import { drawVehicle } from './vehicles.js';
 import { inkOf } from './firm.js';
 import { neighbor, shapeOf, heightAt } from './world.js';
 import { stTiles, tilesOf, waitingAt, ownedTiles, traffic, isGreen, edgeHeight, carColor, CAR_TYPES, seasonOf, seasonAge, BEND, diagBits } from './sim.js';
@@ -11,6 +12,7 @@ const rotl = (m, r) => ((m << r) | (m >> (4 - r))) & 15; // kanter och hörn i e
 const OFF = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]], ORDER = [5, 7, 6, 1, 2], BITS = new Uint8Array(32);
 const CHUNK = 768, BUILT = 0x1ffe0; // kartbitens sida i bildpunkter. BUILT: väg, spår, hus eller hållplats i rutans nyckel
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+const TYPE = { buss1: 'bus', buss2: 'bus2', post1: 'truck', last1: 'truck', last2: 'truck2', last3: 'truck3', lok1: 'loco', lok2: 'loco2', lok3: 'loco3' };
 const kr = n => Math.round(n).toLocaleString('sv-SE');
 export class Renderer {
   constructor(canvas, mini) {
@@ -61,6 +63,14 @@ export class Renderer {
   }
   clamp(S) { const c = this.cam, m = S.size * TW; c.x = Math.max(-m, Math.min(m, c.x)); c.y = Math.max(-100, Math.min(S.size * 2 * TH, c.y)); }
 
+  /** Vida svängar: åt vilket håll kanten mot granne d är flyttad, som riktning 0-3, eller -1. En sväng börjar redan i den raka rutan intill. */
+  lean(S, kind, i, d) {
+    const net = S[kind], n = neighbor(S, i, d); if (n < 0) return -1; const me = BEND[net[i]], it = BEND[net[n]]; if (!me === !it) return -1;
+    const st = this.st ||= stTiles(S), plain = q => !st.has(q) && !S.cross[q] && !S.portal[q] && !(S.road[q] && S.rail[q]), straight = me ? n : i; if (net[straight] !== (d & 1 ? 10 : 5) || !plain(i) || !plain(n)) return -1;
+    return me ? (me[0] === d ? me[1] : me[0]) : (it[0] === (d + 2) % 4 ? it[1] : it[0]);
+  }
+  /** Samma sak för hela rutan, i vyns riktningar och i den form bilderna använder. */
+  wide(S, kind, i) { const m = S[kind][i]; if (m !== 5 && m !== 10 && !BEND[m]) return 0; const r = this.rot, E = [0, 1, 2, 3].filter(d => m >> d & 1).map(d => { const l = this.lean(S, kind, i, d); return [(d + r) % 4, l < 0 ? 0 : (l + r) % 4 + 1]; }).sort((a, b) => a[0] - b[0]); return E[0][1] + E[1][1] * 5; }
   /** Mjuk position k rutor bakom fordonets front. */
   pose(S, v, back = 0, side = 0.12) {
     const N = S.size * S.size;
@@ -68,10 +78,15 @@ export class Renderer {
     if (s < 0) return null;
     const k = Math.round(s), f = s - k, at = j => (L[j] === undefined ? null : [L[j] % S.size + 0.5, (L[j] % N / S.size | 0) + 0.5]);
     if (L[k] >= N) return null; // inne i en tunnel
-    const c = at(k), a = at(k - 1), b = at(k + 1); let u, w, du, dv;
+    const c = at(k), i = L[k], dir = q => (q ? DX.findIndex((_, d) => c[0] + DX[d] === q[0] && c[1] + DY[d] === q[1]) : -1); let a = at(k - 1), b = at(k + 1), u, w, du, dv;
+    let da = dir(a), db = dir(b); const m = S[v.kind][i], rest = d => [0, 1, 2, 3].find(x => m >> x & 1 && x !== d); if ((m === 5 || m === 10 || BEND[m]) && (da < 0) !== (db < 0)) { if (da < 0) { da = rest(db); a = [c[0] + DX[da], c[1] + DY[da]]; } else { db = rest(da); b = [c[0] + DX[db], c[1] + DY[db]]; } } // banan fortsätter även där fordonet inte ska
+    const la = da >= 0 && db >= 0 && da !== db ? this.lean(S, v.kind, i, da) : -1, lb = da >= 0 && db >= 0 && da !== db ? this.lean(S, v.kind, i, db) : -1, V = d => (d < 0 ? undefined : [DX[d], DY[d]]);
     const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {
-      const e = BEND[S[v.kind][L[k]]], da = DX.findIndex((_, d) => c[0] + DX[d] === a[0] && c[1] + DY[d] === a[1]); let bits = e ? diagBits(S, v.kind, L[k]) : 0; if (e && da !== e[0]) bits = (bits & 1) << 1 | bits >> 1;
+    if (la >= 0 || lb >= 0) {
+      let bits = BEND[m] ? diagBits(S, v.kind, i) : 0; if (bits && da !== BEND[m][0]) bits = (bits & 1) << 1 | bits >> 1;
+      const [q, dq] = curve(mid(a, c), mid(c, b), c, bits, f + 0.5, V(la), V(lb)); u = q(0); w = q(1); du = dq(0); dv = dq(1);
+    } else if (a && b && (a[0] !== b[0] || a[1] !== b[1])) {
+      const e = BEND[m]; let bits = e ? diagBits(S, v.kind, L[k]) : 0; if (e && da !== e[0]) bits = (bits & 1) << 1 | bits >> 1;
       const [q, dq] = curve(mid(a, c), mid(c, b), c, bits, f + 0.5); u = q(0); w = q(1); du = dq(0); dv = dq(1);
     } else {
       const q = f < 0 || !b ? a : b, sg = q === a ? -1 : 1;
@@ -85,21 +100,9 @@ export class Renderer {
     z ??= heightAt(S, u, w) * LV; const [vu, vv] = this.view(u, w); return { u: vu, v: vv, a: Math.atan2(dv, du) + this.rot * Math.PI / 2, z }; // i vyns koordinater
   }
   drawPart(g, part) {
-    const { u, v, a } = part.pose, c = Math.cos(a), s = Math.sin(a), B = (o, l, w, z0, z1, col) => orientedBox(g, u + c * o, v + s * o, a, l, w, z0, z1, col);
-    g.save(); g.translate(0, -part.pose.z);
-    if (this.far) { const L = { bus: 0.42, truck: 0.44, loco: 0.5, loco2: 0.52, wagon: 0.4, car: 0.25, van: 0.3 }[part.t]; B(0, L, part.t === 'car' ? 0.13 : 0.18, 0, part.t === 'car' ? 6 : 9, part.t === 'wagon' ? part.cargo : part.col); g.restore(); return; } // långt ut räcker en låda
-    { const L = { bus: 0.42, truck: 0.44, loco: 0.5, loco2: 0.52, wagon: 0.4, car: 0.25, van: 0.3 }[part.t] / 2, W = part.t === 'car' ? 0.07 : 0.1, q = [[L, W], [L, -W], [-L, -W], [-L, W]].map(([p, o]) => { const [x, y] = iso(u + c * p - s * o, v + s * p + c * o); return [x + 2.6, y + 0.2]; }); poly(g, q, 'rgba(18,28,40,.28)');
-      if (this.fine) for (const o of part.t === 'wagon' || part.t.startsWith('loco') ? [-0.15, 0.15] : [-L * 0.6, L * 0.6]) B(o, 0.07, W * 1.9, 0, 2.2, '#26282b'); } // skugga och hjul
-    const front = c + s > 0; // rita den bortre delen först
-    const seq = (...f) => (front ? f : f.reverse()).forEach(x => x());
-    if (part.t === 'bus') { B(0, 0.42, 0.17, 1.5, 6, part.col); B(0, 0.41, 0.165, 6, 9, '#cfe2ea'); B(0, 0.42, 0.17, 9, 10.5, '#f3efe4'); }
-    if (part.t === 'truck') seq(() => B(-0.07, 0.32, 0.18, 2, part.full ? 9 : 5, part.cargo), () => B(0.17, 0.13, 0.17, 1.5, 9, part.col));
-    if (part.t === 'loco') { B(0, 0.5, 0.2, 2, 8, '#2b2d31'); seq(() => B(-0.13, 0.2, 0.21, 8, 13, part.col), () => B(0.14, 0.08, 0.1, 8, 14, '#1e1f22')); }
-    if (part.t === 'loco2') { B(0, 0.52, 0.22, 2, 7, part.col); B(0, 0.5, 0.215, 7, 10, '#dbe6ea'); B(0, 0.52, 0.22, 10, 12.5, part.col); }
-    if (part.t === 'wagon') { B(0, 0.4, 0.2, 2, part.pax ? 7 : 5, part.pax ? part.col : '#4c5054'); if (part.pax) { B(0, 0.4, 0.195, 7, 9.5, part.cargo); B(0, 0.4, 0.2, 9.5, 11, '#3d3f42'); } else if (part.full) B(0, 0.36, 0.16, 5, 9, part.cargo); }
-    if (part.t === 'car') { B(0, 0.25, 0.13, 1.2, 4.5, part.col); B(-0.02, 0.14, 0.12, 4.5, 7.2, '#33424c'); B(-0.02, 0.12, 0.115, 7.2, 7.8, part.col); }
-    if (part.t === 'van') { B(-0.03, 0.2, 0.15, 1.4, 9, part.col); B(0.1, 0.08, 0.14, 1.4, 6, part.col); }
-    g.restore();
+    const { u, v, a, z } = part.pose, [x, y] = iso(u, v, z); drawVehicle(g, part, x, y, this.cam.z * this.dpr);
+    if (part.steam && !this.far) for (let k = 0; k < 5; k++) { const f = (this.time * 0.9 + k / 5) % 1, back = -0.16 + f * 0.75, [px, py] = iso(u - Math.cos(a) * back, v - Math.sin(a) * back, z + 14 + f * 13); g.globalAlpha = 0.5 * (1 - f); g.fillStyle = '#f1f1ee'; g.beginPath(); g.arc(px + f * 3, py, 1.6 + f * 4.2, 0, 7); g.fill(); } // ånga
+    g.globalAlpha = 1;
   }
   /** Tåg som står vid en lång perrong rullar fram till dess kant, så att vagnarna får plats. Glider mjukt in och ut. */
   creep(S, v) {
@@ -109,8 +112,8 @@ export class Renderer {
   parts(S, v) {
     if (v.k !== undefined) { const p = this.pose(S, v); return p ? [{ t: CAR_TYPES[v.k].van ? 'van' : 'car', pose: p, col: carColor(v) }] : []; }
     const out = [], ahead = v.kind === 'rail' ? this.creep(S, v) : 0, add = (t, back, o) => { const b = back && v.pull ? Math.max(0, back - v.pull) : back; if (back && !b) return; const p = this.pose(S, v, b - ahead); if (p) out.push({ t, pose: p, ...o }); };
-    if (v.kind === 'road') { const h = v.holds[0]; const q = this.bay.get(v.id); /* parkerade fordon står på rad vid kanten */ if (q !== undefined) { const p = this.pose(S, v, q * 0.4, 0.2) || this.pose(S, v, 0, 0.2); if (p) out.push({ t: h.c === 'pass' ? 'bus' : 'truck', pose: p, col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); } else add(h.c === 'pass' ? 'bus' : 'truck', 0, { col: this.hue(v), cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
-    else { add(v.model === 'lok1' ? 'loco' : 'loco2', 0, { col: this.hue(v) }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.47 + k * 0.42, { col: this.hue(v), cargo: CARGO[c].color, pax: c === 'pass' || c === 'post', full: h.n > h.cap * 0.05 }); }); }
+    if (v.kind === 'road') { const h = v.holds[0]; const q = this.bay.get(v.id); /* parkerade fordon står på rad vid kanten */ if (q !== undefined) { const p = this.pose(S, v, q * 0.4, 0.2) || this.pose(S, v, 0, 0.2); if (p) out.push({ t: TYPE[v.model] || 'truck', pose: p, col: this.hue(v), c: h.c, cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); } else add(TYPE[v.model] || 'truck', 0, { col: this.hue(v), c: h.c, cargo: CARGO[h.c].color, full: h.n > 0 || h.c === 'post' }); }
+    else { add(TYPE[v.model] || 'loco', 0, { col: this.hue(v), steam: v.model === 'lok1' && v.state === 'move' && v.sp > 0.3 }); v.cargos.forEach((c, k) => { const h = v.holds.find(x => x.c === c); add('wagon', 0.47 + k * 0.42, { col: this.hue(v), c, cargo: CARGO[c].color, full: h.n > h.cap * 0.05 }); }); }
     return out;
   }
   /** ui: { hover, preview:{tiles,ok}, radius:{i,kind,ok}, sel:{type,id}, marks:[stationId] } */
@@ -207,6 +210,16 @@ export class Renderer {
     }
     if (bank) { const L = P.bank[se ? 0 : 1][rotl(sl, r)]; for (let k = 0; k < 4; k++) { if (bank & 1 << k) put(g, L[(k + r) & 3], sx, sy); else if (bank & 16 << k && !(bank & 1 << ((k + 3) & 3))) put(g, L[4 + ((k + r) & 3)], sx, sy); } }
   }
+  /** Ljuset på rutan. Lutningen räknas i varje hörn över rutorna runt om, så att backarna ser böljande ut. */
+  glow(S, g, i, sx, sy, sl) {
+    const n = S.size, m = n + 1, H = S.hgt, x = i % n, y = i / n | 0, h = H[y * m + x]; let near = false; for (let b = -1; b < 3 && !near; b++) for (let a = -1; a < 3; a++) if (H[(y + b) * m + x + a] !== h) { near = true; break; } if (!near) return;
+    for (let k = 0; k < 4; k++) {
+      const q = (y + (k > 1 ? 1 : 0)) * m + x + (k === 1 || k === 2 ? 1 : 0), du = (H[q + 1] - H[q - 1]) / 4 + (H[q + 1 - m] - H[q - 1 - m] + H[q + 1 + m] - H[q - 1 + m]) / 8, dv = (H[q + m] - H[q - m]) / 4 + (H[q + m - 1] - H[q - m - 1] + H[q + m + 1] - H[q - m + 1]) / 8;
+      const [a, b] = [[du, dv], [-dv, du], [-du, -dv], [dv, -du]][this.rot], f = a * 0.2 + b * 0.09; if (Math.abs(f) < 0.004) continue; // ljuset kommer alltid från vänster i vyn
+      g.globalAlpha = Math.min(1, Math.abs(f) / GLOW); put(g, this.P.light[f > 0 ? 1 : 0][sl][(k + this.rot) & 3], sx, sy);
+    }
+    g.globalAlpha = 1;
+  }
   /** Ligger rutan vid kanten av sin marktyp? Då glesas träd, sten och tuvor ut. */
   rim(S, i) { const T = S.terrain, n = S.size, t = T[i]; return T[i - 1] !== t || T[i + 1] !== t || T[i - n] !== t || T[i + n] !== t; }
   snow(S, g) { g.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 90; k++) { const v = 26 + (k % 5) * 9, x = ((k * 197.3 + Math.sin(this.time * 0.6 + k) * 22 + this.time * 9) % (this.w + 40)) - 20, y = (k * 131.7 + this.time * v) % this.h, r = 1 + (k % 3) * 0.6; g.fillRect(x, y, r, r); } }
@@ -241,6 +254,10 @@ export class Renderer {
       const [u, v] = this.unview(a + 0.5, d - a + 0.5), i = Math.floor(v) * n + Math.floor(u), sy = d * TH - base[i] * LV; if (sy < y0 || sy > y1) continue;
       const k = this.key(S, i); if (K[i] !== k) { K[i] = k; this.touch(i, q); } const sx = (2 * a - d) * TW; L.push(i, sx, sy); this.tile(S, g, i, sx, sy, slope[i]);
     }
+    // Ljuset summeras på ett eget ark och läggs sedan över marken i ett stycke, så att inga skarvar syns mellan rutorna
+    const LW = (CHUNK + 4) / 2, lay = this.lay ??= Object.assign(document.createElement('canvas'), { width: LW, height: LW }), lg = lay.getContext('2d'), h = q.res / 2; lg.setTransform(1, 0, 0, 1, 0, 0); lg.globalCompositeOperation = 'source-over'; lg.clearRect(0, 0, LW, LW); lg.globalCompositeOperation = 'lighter'; lg.setTransform(h, 0, 0, h, 1 - q.x * h, 1 - q.y * h); useSheet(h); // halv upplösning räcker för mjukt ljus
+    for (let k = 0; k < L.length; k += 3) if (S.terrain[L[k]] !== WATER) this.glow(S, lg, L[k], L[k + 1], L[k + 2], rotl(slope[L[k]], r));
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(lay, 0, 0, CHUNK + 4, CHUNK + 4); g.restore(); useSheet(q.res);
     for (let k = 0; k < L.length; k += 3) {
       const i = L[k], sx = L[k + 1], sy = L[k + 2], t = S.terrain[i], w = t === WATER, x = i % n, y = i / n | 0;
       if (!(K[i] & BUILT)) { if (t === BOG || t === ROCK) put(g, (t === BOG ? P.bog : P.rock)[this.seaOf(S, i) ? 0 : 1][(S.shade[i] & 3) + (this.rim(S, i) ? 4 : 0)], sx, sy - (slope[i] ? LV / 2 : 0));
@@ -248,9 +265,9 @@ export class Renderer {
         continue; }
       const s = this.st.get(i); if (s) put(g, this.art(S, s, i).ground, sx, sy);
       if (S.portal[i]) { this.portalRoad(S, i, x, y, g); continue; }
-      if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i)), sx, sy);
-      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.cross[i] ? S.rail[i] & 5 : S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i)), sx, sy);
-      if (S.cross[i]) put(g, P.railS(rotl(S.rail[i] & 10, r), false, true, w ? 0 : rotl(slope[i], r), 0), sx, sy); // två bolags spår korsas rakt över
+      if (S.road[i] || s?.kind === 'road') put(g, P.roadS(rotl(S.road[i], r), S.own[i] === 2 && !w, w, w ? 0 : rotl(slope[i], r), this.bits(S, 'road', i), this.wide(S, 'road', i)), sx, sy);
+      if (S.rail[i] || s?.kind === 'rail') put(g, P.railS(rotl(S.cross[i] ? S.rail[i] & 5 : S.rail[i], r), w, S.road[i] > 0 && !w, w ? 0 : rotl(slope[i], r), this.bits(S, 'rail', i), S.cross[i] ? 0 : this.wide(S, 'rail', i)), sx, sy);
+      if (S.cross[i]) put(g, P.railS(rotl(S.rail[i] & 10, r), false, true, w ? 0 : rotl(slope[i], r), 0, 0), sx, sy); // två bolags spår korsas rakt över
     }
   }
   peak(S, i) { // högre toppar längre in i bergen

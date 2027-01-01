@@ -52,6 +52,6 @@ test('depån lämnar resande och tar emot passagerare och varor', () => {
 
 test('gamla sparfiler: fordonen får tid på sig och ingen fastnar', () => {
   const { S, ids } = line('road'); for (let k = 0; k < 5; k++) sim.addVehicle(S, 'buss1', ['pass'], ids, false); run(S, 30); delete S.depots; S.ver = 4; for (const v of S.vehicles) { delete v.svc; delete v.svcAt; }
-  const Z = deserialize(serialize(S)); assert.equal(Z.ver, 6); assert.deepEqual(Z.depots, []); assert.ok(Z.events.some(e => /depå/.test(e.text))); assert.equal(new Set(Z.vehicles.map(v => v.svc)).size, 5); assert.ok(Z.vehicles.every(v => v.svc - Z.day >= 180 && v.svc - Z.day < 366)); const n = Z.delivered.pass; run(Z, 60); assert.ok(Z.delivered.pass > n);
+  const Z = deserialize(serialize(S)); assert.equal(Z.ver, 7); assert.deepEqual(Z.depots, []); assert.ok(Z.events.some(e => /depå/.test(e.text))); assert.equal(new Set(Z.vehicles.map(v => v.svc)).size, 5); assert.ok(Z.vehicles.every(v => v.svc - Z.day >= 180 && v.svc - Z.day < 366)); const n = Z.delivered.pass; run(Z, 60); assert.ok(Z.delivered.pass > n);
   assert.deepEqual(deserialize(serialize(Z)).vehicles.map(v => v.svc), Z.vehicles.map(v => v.svc));
 });

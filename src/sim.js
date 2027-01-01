@@ -1,8 +1,9 @@
 // Spelregler. Ingen DOM här, så allt kan köras i Node-testerna.
-import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE, LOCAL, levelOf } from './data.js';
+import { DEPOT_POP, DEPOT_ACCEPTS, SERVICE, CARGO, INDUSTRY, MODELS, WAGON, PRICE, RADIUS, TILE_WAGONS, PLATFORM_MAX, PROD_GROW, TRIPS, radiusOf, STOCK_MAX, GLUT, TRANSFER_MAX, LINK_RADIUS, TOWN_ACCEPTS, SHOP_ACCEPTS, PUMP_POP, SEASON, sizeOfIndustry, TERRAIN, WATER, MOUNTAIN, FOREST, FIELD, GRASS, HOUSE_POP, START_DATE, LOCAL, levelOf } from './data.js';
 import { rand, randInt } from './rng.js';
 import { neighbor, link, shapeOf, addYard, yardSpot } from './world.js';
 import { think } from './rivals.js';
+import { offer, deliver, expire } from './deals.js';
 
 const opp = d => (d + 2) % 4;
 const other = k => (k === 'road' ? 'rail' : 'road');
@@ -39,8 +40,18 @@ export function as(S, r, fn) {
   const keep = PURSE.map(k => S[k]), events = S.events; PURSE.forEach(k => { S[k] = r[k]; }); S.events = []; S.me = r.id;
   try { return fn(); } finally { PURSE.forEach((k, q) => { r[k] = S[k]; S[k] = keep[q]; }); S.events = events; delete S.me; }
 }
-/** Bolagets värde: kassan minus lån, plus vad fordon och egna fabriker går att sälja för. */
-export const worth = (S, co = 0) => { const o = rivalOf(S, co) || S; return o.money - o.loan + S.vehicles.reduce((a, v) => a + ((v.co || 0) === co ? sellValue(v) : 0), 0) + (co ? 0 : S.industries.reduce((a, q) => a + (q.own ? industryValue(q) : 0), 0)); };
+const BUILT = new WeakMap();
+/** Halva byggpriset för vägar, spår, stationer och depåer, per bolag. Räknas om högst en gång per dag och ändring. */
+export function built(S, co = 0) {
+  const key = [Math.floor(S.day), S.netv.road, S.netv.rail, S.stations.length, S.depots.length, S.stations.reduce((a, s) => a + (s.lvl || 1) + tilesOf(s).length, 0)].join(); let c = BUILT.get(S); if (c?.key === key) return c.sum[co];
+  const sum = [0, 0, 0, 0], k = levelOf(S).build; BUILT.set(S, c = { key, sum });
+  for (let i = 0; i < S.road.length; i++) { if (S.road[i] && S.own[i] === 1) sum[S.who[i] & 3] += tileCost(S, 'road', i); if (S.rail[i]) sum[railCo(S, i)] += tileCost(S, 'rail', i); if (S.tun[i]) sum[0] += PRICE.tunnel.road * k; }
+  for (const s of S.stations) sum[s.co || 0] += PRICE.station[s.kind] + PRICE.platform * (tilesOf(s).length - 1) + PRICE.upgrade[s.kind].slice(0, (s.lvl || 1) - 1).reduce((a, b) => a + b, 0);
+  for (const d of S.depots) sum[d.co || 0] += PRICE.depot[d.kind];
+  for (let q = 0; q < 4; q++) sum[q] = Math.round(sum[q] / 2); return sum[co];
+}
+/** Bolagets värde: kassan minus lån, plus vad fordon och egna fabriker går att sälja för och halva byggpriset för det som är byggt. */
+export const worth = (S, co = 0) => { const o = rivalOf(S, co) || S; return o.money - o.loan + S.vehicles.reduce((a, v) => a + ((v.co || 0) === co ? sellValue(v) : 0), 0) + (co ? 0 : S.industries.reduce((a, q) => a + (q.own ? industryValue(q) : 0), 0)) + built(S, co); };
 // S.who: bit 0–1 är vägens ägare och bit 2–3 spårets. Där två bolags spår korsas är S.cross 1 + ägaren i nord-syd × 2 + ägaren i öst-väst × 8.
 const claim = (S, i) => { S.own[i] = 1; S.who[i] = S.who[i] & 12 | (S.me || 0); };
 const claimRail = (S, i, co = S.me || 0) => { S.who[i] = S.who[i] & 3 | co << 2; };
@@ -830,22 +841,36 @@ function reserve(S, v) {
 const connected = (S, kind, a, b) => [0, 1, 2, 3].some(d => step(S, kind, a, d) === b);
 const intact = (S, v) => { let a = v.trail[v.trail.length - 1]; for (let k = 0; k < v.clr; k++) { if (!connected(S, 'rail', a, v.path[k])) return false; a = v.path[k]; } return true; };
 /** Betalningen för en leverans. kind är fordonet som lämnar: vägfordon får närtillägg. */
-export function payment(S, cargo, n, a, b, days, kind) {
+export function payment(S, cargo, n, a, b, days, kind, share = 1) { // share: hur stor del av frakten mottagaren betalar
   const D = CARGO[cargo], dist = manhattan(S, a, b), paid = dist + (kind === 'road' ? Math.min(dist, LOCAL.tiles) * (cargo === 'pass' || cargo === 'post' ? LOCAL.folk : LOCAL.gods) : 0);
   const late = Math.max(0, days - D.slack - dist * 0.75);
-  return Math.round(n * (D.cost + paid * rateOf(S, cargo)) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
+  return Math.round(n * (D.cost + paid * rateOf(S, cargo) * share) * Math.max(0.3, 1 - late / 150)); // inköpspriset tillbaka plus frakt
 }
+const useOf = (o, c) => INDUSTRY[o.type].cap * INDUSTRY[o.type].recipe.in[c]; // ton per dag vid full drift
+const fill = (o, c) => (o.input[c] || 0) / useOf(o, c);
+/** Hur stor del av frakten industrin betalar för godset just nu, från 1 till GLUT.min. */
+export const appetite = (o, c) => { const k = (fill(o, c) - GLUT.full) / (GLUT.floor - GLUT.full); return 1 - Math.max(0, Math.min(1, k)) * (1 - GLUT.min); };
+/** Industrin som tar emot godset vid stationen: den med minst i lager i förhållande till vad den gör av med. */
+export const takerOf = (S, s, c) => s.cat.inds.map(id => byId(S.industries, id)).filter(o => INDUSTRY[o.type].recipe?.in[c]).sort((a, b) => fill(a, c) - fill(b, c))[0];
+export const shareAt = (S, s, c) => { const o = takerOf(S, s, c); return o ? appetite(o, c) : 1; };
+/** Står industrin still för att ingen hämtar det den tillverkar? */
+export const stuck = o => { const R = INDUSTRY[o.type].recipe; return !!R && Object.keys(R.out).some(c => (o.stock[c] || 0) >= STOCK_MAX - 1); };
+/** Ton per månad som en fabrik kan tillverka av det som körs dit, även när den står still med fullt lager. */
+export const potential = o => { const R = INDUSTRY[o.type].recipe, n = Math.min(INDUSTRY[o.type].cap * 30, ...Object.entries(R.in).map(([c, q]) => (o.avg?.[c] || 0) / q)); return n * (Object.values(R.out)[0] || 0); };
 function unload(S, v, s) {
   let sum = 0;
   for (const h of v.holds) {
     if (!h.n || h.src === s.id || v.drop.includes(s.id) || !s.cat.accept.includes(h.c)) continue;
-    const n = Math.round(h.n), kr = payment(S, h.c, n, h.from, s.i, S.day - h.day, v.kind);
-    const ind = s.cat.inds.map(id => byId(S.industries, id)).filter(o => INDUSTRY[o.type].recipe?.in[h.c]).sort((a, b) => (h.c === 'bransle' ? (a.input.bransle || 0) - (b.input.bransle || 0) : 0))[0];
-    if (ind) ind.input[h.c] = (ind.input[h.c] || 0) + n;
+    const n = Math.round(h.n), ind = takerOf(S, s, h.c), share = ind ? appetite(ind, h.c) : 1, kr = payment(S, h.c, n, h.from, s.i, S.day - h.day, v.kind, share);
+    if (ind) {
+      ind.input[h.c] = Math.max(ind.input[h.c] || 0, Math.min(GLUT.floor * useOf(ind, h.c), (ind.input[h.c] || 0) + n)); ind.got ??= {}; ind.got[h.c] = (ind.got[h.c] || 0) + n;
+      const f = `glut_${ind.id}_${h.c}`; if (share === 1) delete S.flags[f]; else if (share < 0.8 && !S.me && !S.flags[f]) { S.flags[f] = true; S.events.push({ type: 'toast', text: `${ind.name} har mer ${CARGO[h.c].name.toLowerCase()} än den hinner använda och betalar sämre.${stuck(ind) ? ' Hämta det den tillverkar så kommer den igång igen.' : ''}` }); }
+    }
     else if (s.cat.towns.length) { const t = byId(S.towns, SHOP_ACCEPTS.includes(h.c) ? s.cat.shopTown : s.cat.towns[0].id); if (t) t.recv[h.c] = S.day; }
     if (DEPOT_ACCEPTS.includes(h.c)) for (const id of s.cat.depots) (byId(S.depots, id).recv ??= {})[h.c] = S.day;
     S.delivered[h.c] = (S.delivered[h.c] || 0) + n;
     if (!S.flags['d_' + h.c]) { S.flags['d_' + h.c] = true; S.events.push({ type: 'toast', good: true, text: `Första leveransen av ${CARGO[h.c].name.toLowerCase()} till ${s.name}!` }); }
+    if (!S.me) deliver(S, h, s, n);
     h.n = 0; h.src = 0; sum += kr; v.year += kr - h.paid; h.paid = 0;
   }
   if (sum) { book(S, 'frakt', sum); S.events.push({ type: 'income', i: s.i, amount: sum }); }
@@ -909,7 +934,10 @@ export function upgradeSave(S) {
     S.vehicles.forEach((v, k) => { v.svc ??= S.day + 180 + k * 53 % 185; v.svcAt ??= 0; });
     if (S.vehicles.length && !S.depots.length) S.events.push({ type: 'toast', text: 'Nytt: fordon köps i en depå och måste dit på service varje år. Bygg en för väg och en för järnväg inom ett halvår.' });
   }
-  const pumps = (S.ver || 1) < 6; S.ver = 6;
+  if ((S.ver || 1) < 7) for (const o of S.industries) for (const c of Object.keys(INDUSTRY[o.type].recipe?.in || {})) { // lager från tiden före mättnaden krymps till det som ger full betalning
+    (o.avg ??= {})[c] = Math.min(60, (o.input[c] || 0) / 12); if (o.input[c]) o.input[c] = Math.min(o.input[c], GLUT.full * useOf(o, c));
+  }
+  const pumps = (S.ver || 1) < 6; S.ver = 7;
   for (const o of S.industries) if (o.yard === undefined) addYard(S, o);
   S.cars ??= [];
   if (!S.lights) { S.lights = []; refreshLights(S); }
@@ -963,8 +991,10 @@ function headroom(S, v) {
   if (v.p <= STOP + 1e-6 && n < sizeOf(S)) {
     let halt = '';
     if (S.rail[n]) { // kör inte ut på spåret om bommen är fälld eller om det inte finns plats på andra sidan
-      if (T.gates.has(n)) halt = 'gate';
-      else if (nn !== undefined && (T.lanes.get(lane(n, nn)) || []).some(o => o !== v && active(o) && o.path[0] === nn && o.p < 0.9)) halt = 'car';
+      const onTrack = a < sizeOf(S) && S.rail[a] > 0; // står redan på ett spår: kör vidare även om nästa bom är fälld, annars blockeras tåget
+      for (let k = 0; v.path[k] !== undefined && v.path[k] < sizeOf(S) && S.rail[v.path[k]] && !halt; k++) { // flera spår intill varandra räknas som en enda övergång
+        const q = v.path[k], on = v.path[k + 1]; if (!onTrack && T.gates.has(q)) halt = 'gate'; else if (on !== undefined && (T.lanes.get(lane(q, on)) || []).some(o => o !== v && active(o) && o.path[0] === on && o.p < 0.9)) halt = 'car';
+      }
     } else if (v.lights !== false && S.lights.includes(n)) { const d = [0, 1, 2, 3].find(k => step(S, 'road', a, k) === n); if (!isGreen(S, n, d % 2)) halt = 'light'; }
     if (halt && STOP - v.p < room) { room = STOP - v.p; by = halt; }
   }
@@ -1245,7 +1275,7 @@ function daily(S) {
   if (run) book(S, 'drift', -run); };
   pay(); for (const r of S.rivals) if (!r.closed) as(S, r, pay);
   if (Math.floor(S.day) % 5 === 0) { refreshStations(S); refreshLights(S); }
-  spawnCars(S);
+  spawnCars(S); expire(S);
   for (const r of S.rivals) if (!r.closed && Math.floor(S.day) % 12 === r.id * 4 - 1) think(S, r);
 }
 /** Månadens räkningar för bolaget som är i tur: underhåll, egna fabriker och ränta. */
@@ -1259,7 +1289,12 @@ function bills(S) {
   const own = S.industries.reduce((a, o) => a + (o.own && !co ? PRICE.industry[o.type] : 0), 0) * PRICE.industryRun / 12; if (own) book(S, 'drift', -own);
   if (S.loan) book(S, 'ranta', -S.loan * PRICE.interest / 12);
 }
-function turnYear(S) { S.ledger.push({ year: yearOf(S) }); if (S.ledger.length > 6) S.ledger.shift(); }
+function turnYear(S) { S.ledger.push({ year: yearOf(S) }); if (S.ledger.length > 200) S.ledger.shift(); }
+const LOG_MAX = 800; // 200 år
+/** Nyckeltal för ett bolag just nu: värde, fordon och allt som levererats. */
+export const figures = (S, co = 0) => [Math.round(worth(S, co)), S.vehicles.filter(v => (v.co || 0) === co).length, Object.values((rivalOf(S, co) || S).delivered).reduce((a, b) => a + b, 0)];
+/** Sparar nyckeltalen för alla bolag, en gång i kvartalet. */
+export function logNow(S) { (S.log ??= []).push({ d: Math.floor(S.day), v: [figures(S), ...S.rivals.map(r => (r.closed ? null : figures(S, r.id)))] }); if (S.log.length > LOG_MAX) S.log.shift(); }
 function monthly(S, newYear) {
   bills(S); for (const r of S.rivals) if (!r.closed) as(S, r, () => { bills(S); if (newYear) turnYear(S); });
   for (const o of S.industries) {
@@ -1270,6 +1305,7 @@ function monthly(S, newYear) {
       S.events.push({ type: 'toast', good: true, text: `${o.name} ökar produktionen till ${o.prod} ton per månad.` });
     }
     (o.hist ??= []).push(D.out ? o.prod : o.last.made); if (o.hist.length > 13) o.hist.shift();
+    if (D.recipe) { o.avg ??= {}; for (const c of Object.keys(D.recipe.in)) o.avg[c] = (o.avg[c] || 0) * 0.7 + (o.got?.[c] || 0) * 0.3; o.got = {}; } // leveranser per månad, jämnat över tiden
     o.made = 0; o.moved = 0;
   }
   for (const t of S.towns) {
@@ -1282,7 +1318,8 @@ function monthly(S, newYear) {
     turnYear(S);
     for (const m of MODELS) if (m.year === yearOf(S)) S.events.push({ type: 'toast', good: true, text: `Ny modell att köpa: ${m.name}.` });
   }
-  S.events.push({ type: 'month' });
+  if (!S.log || dateOf(S).getUTCMonth() % 3 === 0) logNow(S);
+  offer(S); S.events.push({ type: 'month' });
 }
 export const TICK = 0.05; // dagar
 export function tick(S) {

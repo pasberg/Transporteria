@@ -63,3 +63,11 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
 .own input{width:44px;height:32px;padding:2px;margin:0;cursor:pointer}
 @media (max-width:920px){.brand,#season{display:none}#top{gap:9px}#money,#date{white-space:nowrap}}
 .firmdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:7px;vertical-align:-1px;border:1px solid rgba(0,0,0,.25)}
+
+.deal{border:1px solid var(--line);border-radius:7px;padding:8px 10px;margin:6px 0;background:#fbf6e8}.deal progress{width:100%;height:8px;accent-color:var(--firm)}.deal .row:last-of-type{border:0}button.link{border:0;background:none;padding:0;text-decoration:underline;text-underline-offset:2px;color:var(--firm-text);text-align:left}
+dialog.wide{width:min(1120px,calc(100vw - 24px))}.cmp{padding:16px 20px 20px}.cmphead{display:flex;justify-content:space-between;align-items:center;gap:12px}.cmphead h2{font:600 22px/1.2 var(--sign);margin:0}
+.cmpbar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:12px 0}.seg{display:flex;gap:4px}.seg .on{background:var(--firm);color:var(--firm-ink);border-color:var(--firm)}.legend{display:flex;flex-wrap:wrap;gap:4px 16px}.legend span{display:flex;align-items:center;gap:6px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:14px}.chart{margin:0;min-width:0}.chart figcaption{font-weight:600;margin-bottom:2px}.plot{position:relative}.chart svg{display:block}.plot>svg{width:100%;height:auto;touch-action:pan-y;border-radius:4px}
+.chart text{font-size:10.5px;fill:var(--mute);font-variant-numeric:tabular-nums}.chart .grid{stroke:var(--line);stroke-width:1;opacity:.6}.chart .axis{stroke:var(--mute);stroke-width:1}.chart .cross{stroke:var(--mute);stroke-width:1}.chart .pt{stroke:var(--paper);stroke-width:2}
+.tip{position:absolute;top:6px;pointer-events:none;background:#fffaf0;border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12.5px;box-shadow:0 2px 8px rgba(20,35,45,.25);z-index:2;white-space:nowrap}.tip div{display:flex;align-items:center;gap:6px}
+.cmp details{margin-top:14px}.cmp summary{cursor:pointer}.scroll{overflow-x:auto}.cmp td:nth-child(2),.cmp th:nth-child(2){text-align:left}.cmp tr.mine td{font-weight:600}

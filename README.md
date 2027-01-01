@@ -7,7 +7,7 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 ## Spelet
 
 - Kartan kan vridas i steg om 90 grader, hela varvet runt. Byggnaderna är ritade från fyra håll. Rutnät och etiketter på orter, industrier, lager och fordon slås av och på i toppraden.
-- Vägar och järnvägar kan gå rakt och diagonalt.
+- Vägar och järnvägar kan gå rakt och diagonalt, med mjuka kurvor som fordonen följer.
 - Hållplatser når 3 rutor åt varje håll och stationer 5. Båda kan uppgraderas i två steg, till högst 5 respektive 9 rutor. Byggnaderna blir större för varje nivå.
 - Järnvägsstationer byggs med vald perronglängd, från 2 till 12 vagnar. Den kortaste perrongen på rutten avgör hur långt tåget får vara. Perronger kan förlängas i efterhand.
 - Hus kan göras genomskinliga, så att vägarna bakom syns, och rivas mot en kostnad.
@@ -28,14 +28,16 @@ Ett webbaserat transportspel för en spelare, inspirerat av klassiska transports
 - Omlastning av gods mellan fordon, till exempel från lastbil till tåg.
 - Åtta marktyper, från gräsmark till berg, som kostar olika mycket att bygga på.
 - Gods köps av industrin när det lastas och betalas vid leverans. Dyrare gods ger mer betalt per ruta, och förädlade varor kostar i proportion till sina råvaror. Passagerare och post är gratis att hämta.
-- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar, bussar och tåg och konkurrerar om gods och resande. Vägarna är gemensamma, och spår från olika bolag kan korsas.
+- Industrier blir mätta. Den som får mer råvara än den hinner använda betalar mindre för frakten, tills lagret minskat.
+- Kontrakt på att leverera en viss mängd gods eller post mellan två platser inom en viss tid. De ger en bonus utöver den vanliga betalningen.
+- Upp till tre datorstyrda motspelare med egen ekonomi, som kör lastbilar, bussar och tåg och konkurrerar om gods och resande. De byter upp sina fordon, flyttar resurser från mättade industrier och söker sig till spelarens bästa linjer. Vägarna är gemensamma, och spår från olika bolag kan korsas.
 - Tre svårighetsnivåer, Lätt, Normal och Svår, som väljs när världen skapas. De styr startkapital, fraktbetalning, drift, byggpriser och service.
 - Vägfordon får närtillägg för de första 12 rutorna, mest för passagerare och post. Tåg lönar sig bäst på långa sträckor med mycket last.
 - Lagerrutor vid industrierna som visar färdigt gods av maximala 500 ton. Fullt lager stoppar produktionen.
 - Biltrafik med köer, trafikljus, bommar vid plankorsningar och ortsbor som kör egna bilar.
 - Tunnlar för väg och järnväg, och ett verktyg som planar ut mark.
 - Tågtrafik med signaler, köer, mötesspår och dubbelspår. Två tåg kan aldrig vara på samma spårsträcka.
-- Ekonomi med drift, underhåll och lån.
+- Ekonomi med drift, underhåll och lån. Siffrorna sparas år för år, och bolagen kan jämföras i diagram över värde, intäkter, resultat, marginal, fordon och levererat gods.
 - Eget namn, företagsnamn och en valfri företagsfärg på fordon, stationer, egna fabriker, toppraden och menyerna. De väljs när spelet startar och kan ändras under Meny.
 - Fordon kan döpas om. Fordon med samma stopp bildar en linje med namn efter ändstationerna, och alla linjer finns i en lista.
 - Ljud från trafik, tåg och industrier som följer det som syns i bild. Längre ut hörs bara vind. En lugn musikslinga spelas i bakgrunden. Allt räknas fram i webbläsaren, utan ljudfiler, och styrkan ställs in under Meny.
@@ -67,8 +69,11 @@ Testerna kräver Node 22 eller senare:
 | `src/data.js` | Gods, industrier, fordon och priser. Ändra spelbalansen här. |
 | `src/world.js` | Världsgenerering, spara och ladda |
 | `src/sim.js` | Spelregler, utan koppling till webbläsaren |
+| `src/rivals.js` | Datorstyrda motspelare |
+| `src/deals.js` | Kontrakt |
 | `src/names.js` | Ortnamn |
-| `src/sprites.js`, `src/render.js` | Grafik, helt ritad i kod |
+| `src/compare.js` | Diagram som jämför bolagen |
+| `src/sprites.js`, `src/vehicles.js`, `src/render.js` | Grafik, helt ritad i kod |
 | `src/firm.js` | Spelarens och företagets namn och färg |
 | `src/saves.js` | Sparade omgångar i webbläsarens databas |
 | `src/main.js` | Gränssnitt och spelloop |

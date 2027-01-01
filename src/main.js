@@ -1,7 +1,9 @@
-import { DEPOT_ACCEPTS, DEPOT_POP, SERVICE, sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX, TILE_WAGONS, PLATFORM_MAX, HOUSE_POP, TRIPS, LOCAL, LEVELS, levelOf } from './data.js';
+import { GLUT, DEPOT_ACCEPTS, DEPOT_POP, SERVICE, sizeOfIndustry, RADIUS, radiusOf, SEASON, CARGO, INDUSTRY, MODELS, WAGON, PRICE, TERRAIN, TERRAIN_NAME, STOCK_MAX, TRANSFER_MAX, TILE_WAGONS, PLATFORM_MAX, HOUSE_POP, TRIPS, LOCAL, LEVELS, levelOf } from './data.js';
 import { createWorld, serialize, deserialize, openFile, worldPlan } from './world.js';
 import * as sim from './sim.js';
 import { STYLES } from './rivals.js';
+import { DEALS, accept, drop as dropDeal, placeOf } from './deals.js';
+import { drawCompare } from './compare.js';
 import { listSaves, readSave, writeSave, removeSave } from './saves.js';
 import { COLORS, FIRM_NAME, NAME_LEN, cleanFirm, inkOf, textOf } from './firm.js';
 import { Renderer } from './render.js';
@@ -40,13 +42,14 @@ const TOOLS = [
   ['buy', 'Köp fordon', '<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/>'],
   ['fleet', 'Mina fordon', '<path d="M4 6h16M4 12h16M4 18h16"/>'],
   ['lines', 'Linjer', '<circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M7.2 18H14a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6.8"/>'],
+  ['deals', 'Kontrakt', '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 11h7M9 14h7M9 17.5c1.5-1.5 2 1 3.5 0"/>'],
   ['places', 'Orter & industrier', '<path d="M3 21V11l4-3 4 3v10M11 21V5h9v16M2 21h20M14 9h3M14 13h3M14 17h3M7 14v.1M7 17v.1"/>'],
   ['guide', 'Hjälp', '<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.7v.1"/>'],
 ];
 $('#tools').innerHTML = TOOLS.map(t => (t ? `<button data-tool="${t[0]}">${I(t[2])}<span>${t[1]}</span></button>` : '<hr>')).join('');
 $('#tools').onclick = e => {
   const t = e.target.closest('button')?.dataset.tool; if (!t) return;
-  if (t === 'buy') startBuy(); else if (t === 'fleet' || t === 'guide' || t === 'places' || t === 'lines') show({ type: t }); else setTool(t === tool ? 'look' : t);
+  if (t === 'buy') startBuy(); else if (t === 'fleet' || t === 'guide' || t === 'deals' || t === 'places' || t === 'lines') show({ type: t }); else setTool(t === tool ? 'look' : t);
 };
 const railTool = t => t === 'road' || t === 'rail' || t === 'siding' || t === 'level';
 const kindOf = t => (t === 'road' || t === 'stRoad' || t === 'tunRoad' ? 'road' : 'rail');
@@ -220,8 +223,8 @@ function estimate(b, m) {
   const st = b.orders.map(id => sim.byId(S.stations, id)).filter(Boolean), out = [];
   for (const c of new Set(b.cargos)) {
     const a = st.find(s => !b.drop.includes(s.id) && s.cat.supply.includes(c)), z = a && st.find(s => s !== a && !b.drop.includes(s.id) && s.cat.accept.includes(c)); if (!z) continue;
-    const n = b.kind === 'rail' ? b.cargos.filter(q => q === c).length * WAGON.cap(c) : m.cap, buyFor = n * sim.stationCost(S, a, c), pay = sim.payment(S, c, n, a.i, z.i, 0, b.kind), near = pay - sim.payment(S, c, n, a.i, z.i, 0);
-    out.push(row(cargo(c) + ` <span class="mute">${tons(n, c)}</span>`, signed(pay - buyFor)) + (buyFor ? `<p class="mute">Köps för ${kr(buyFor)}, ger ${kr(pay)} vid leverans.</p>` : '') + (near > 0 ? `<p class="mute">Varav närtillägg ${kr(near)}.</p>` : ''));
+    const n = b.kind === 'rail' ? b.cargos.filter(q => q === c).length * WAGON.cap(c) : m.cap, buyFor = n * sim.stationCost(S, a, c), part = sim.shareAt(S, z, c), pay = sim.payment(S, c, n, a.i, z.i, 0, b.kind, part), near = pay - sim.payment(S, c, n, a.i, z.i, 0, 'rail', part);
+    out.push(row(cargo(c) + ` <span class="mute">${tons(n, c)}</span>`, signed(pay - buyFor)) + (buyFor ? `<p class="mute">Köps för ${kr(buyFor)}, ger ${kr(pay)} vid leverans.</p>` : '') + (part < 1 ? `<p class="mute">Mottagaren har stort lager och betalar ${Math.round(part * 100)} % av frakten.</p>` : '') + (near > 0 ? `<p class="mute">Varav närtillägg ${kr(near)}.</p>` : ''));
   }
   return out.length ? '<h3>En full last ger</h3>' + out.join('') : '';
 }
@@ -230,6 +233,7 @@ function trendTxt(o) { const t = sim.trend(o); if (t === null) return '<span cla
 const ready = o => (o.type === 'bensin' ? 0 : Object.values(o.stock).reduce((a, b) => a + Math.floor(b), 0));
 const list2 = { tab: 'town', town: 'size', industry: 'size' }; // valen i listan över orter och industrier
 /** De tre närmaste mottagarna. Ikonen får platsen att blinka på kartan. */
+const full = (o, c) => { const p = Math.round(sim.appetite(o, c) * 100); return p < 100 ? `<div class="note ${p < 60 ? 'bad' : ''}">Lagret är stort. Betalar just nu ${p} % av frakten.${sim.stuck(o) ? ' Produktionen står still tills någon hämtar det som är färdigt.' : ''}</div>` : ''; };
 const near3 = (o, L) => L.map(q => [Math.hypot(q.x - o.x, q.y - o.y), q]).sort((a, b) => a[0] - b[0]).slice(0, 3).map(([d, q]) => `<div class="row"><span class="find"><button data-a="find" data-i="${q.id}" title="Visa på kartan" aria-label="Visa ${esc(q.name)} på kartan">${I('<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>')}</button>${esc(q.name)}</span><span>${Math.round(d)} rutor</span></div>`).join('');
 function find(id) {
   const n = S.size, t = sim.byId(S.towns, id), o = t || sim.byId(S.industries, id); if (!o) return; const e = t ? 1 : sizeOfIndustry(o), u = o.x + e / 2, v = o.y + e / 2;
@@ -292,9 +296,9 @@ const V = {
   },
   industry() {
     const o = sim.byId(S.industries, panel.id); if (!o) return null; const D = INDUSTRY[o.type], sell = o.own ? `${row('Drift per år', kr(PRICE.industry[o.type] * PRICE.industryRun))}<div class="btns"><button class="warn" data-a="sellInd">Sälj för ${kr(sim.industryValue(o))}</button></div>` : ''; let h = `<h2>${esc(o.name)}</h2>${o.own ? '<p class="mute">Ägs av ditt bolag.</p>' : ''}`;
-    if (o.type === 'bensin') return h + row(cargo('bransle'), num(o.input.bransle || 0) + ' ton i tankarna') + row('Säljer högst', `${D.cap * 30} ton/månad`) + `<p class="mute">Orten växer snabbare så länge det finns bränsle. Leverera till en hållplats intill.</p>` + sell;
+    if (o.type === 'bensin') return h + row(cargo('bransle'), num(o.input.bransle || 0) + ' ton i tankarna') + full(o, 'bransle') + row('Säljer högst', `${D.cap * 30} ton/månad`) + `<p class="mute">Orten växer snabbare så länge det finns bränsle. Leverera till en hållplats intill.</p>` + sell;
     if (D.out) h += row(cargo(D.out), `${num(o.prod * sim.seasonFactor(S, D.out))} ton/månad`) + (sim.seasonFactor(S, D.out) !== 1 ? `<p class="mute">Årstiden påverkar. I snitt ${o.prod} ton/månad.</p>` : '') + row('Väntar på hämtning', `${num(Math.floor(o.stock[D.out] || 0))} av ${STOCK_MAX} ton`);
-    else { h += '<h3>Behöver</h3>' + Object.entries(D.recipe.in).map(([c, q]) => row(cargo(c) + (Object.keys(D.recipe.in).length > 1 ? ` <span class="mute">${q} del${q > 1 ? 'ar' : ''}</span>` : ''), num(o.input[c] || 0) + ' ton i lager')).join('') + '<h3>Tillverkar</h3>' + Object.keys(D.recipe.out).map(c => row(cargo(c), `${num(Math.floor(o.stock[c] || 0))} av ${STOCK_MAX} ton`)).join(''); }
+    else { h += '<h3>Behöver</h3>' + Object.entries(D.recipe.in).map(([c, q]) => row(cargo(c) + (Object.keys(D.recipe.in).length > 1 ? ` <span class="mute">${q} del${q > 1 ? 'ar' : ''}</span>` : ''), num(o.input[c] || 0) + ' ton i lager') + full(o, c)).join('') + '<h3>Tillverkar</h3>' + Object.keys(D.recipe.out).map(c => row(cargo(c), `${num(Math.floor(o.stock[c] || 0))} av ${STOCK_MAX} ton`)).join(''); }
     h += row('Inköpspris', o.own ? 'Gratis, egen fabrik' : perTon(D.out || Object.keys(D.recipe.out)[0]));
     h += row('Produktion senaste året', trendTxt(o));
     h += row('Förra månaden', `${num(o.last.moved)} av ${num(o.last.made)} ton hämtat`);
@@ -327,12 +331,19 @@ const V = {
     <p class="mute">En ny vagn kostar ${kr(WAGON.price)} och en borttagen ger ${kr(WAGON.price / 2)} tillbaka. Tåget åker till en depå efter nästa station, och bytet betalas där.${less ? ' Gods som inte får plats lämnas på stationen.' : ''}</p>
     <div class="btns"><button class="pri" data-a="carOk" ${W.length && (!same || v.refit) && r.cost <= S.money ? '' : 'disabled'}>Byt vagnar</button><button data-a="carNo">Avbryt</button></div>`;
   },
+  deals() {
+    const all = S.deals || [], on = all.filter(d => d.on), open = all.filter(d => !d.on), left = d => `${num(Math.max(0, d.until - S.day))} dagar kvar`;
+    const spot = id => { const o = placeOf(S, id); return o ? `<button class="link" data-a="place" data-k="${o.houses ? 'town' : 'industry'}" data-i="${o.id}">${esc(o.name)}</button>` : ''; };
+    const card = d => `<div class="deal"><b>${cargo(d.c)}</b> <span class="mute">${tons(d.n, d.c)}</span><p>${spot(d.a)} → ${spot(d.b)}</p>${d.on ? `<progress max="${d.n}" value="${d.got}" aria-label="Levererat"></progress>${row('Levererat', `${num(d.got)} av ${tons(d.n, d.c)}`)}${row('Tid', left(d))}` : row('Tid att leverera', `${num(d.days)} dagar`) + row('Erbjudandet gäller', left(d))}${row('Bonus', `<b class="pos">${kr(d.bonus)}</b>`)}<div class="btns">${d.on ? `<button class="warn" data-a="dealNo" data-i="${d.id}">Avsluta kontraktet</button>` : `<button class="pri" data-a="dealOk" data-i="${d.id}" ${on.length < DEALS.active ? '' : 'disabled'}>Anta</button><button data-a="dealNo" data-i="${d.id}">Tacka nej</button>`}</div></div>`;
+    return `<h2>Kontrakt</h2><p class="mute">Bonusen kommer utöver den vanliga betalningen. Hinner du inte i tid uteblir bonusen, men det kostar inget.</p><h3>Pågående, ${on.length} av ${DEALS.active}</h3>${on.map(card).join('') || '<p class="mute">Inga just nu.</p>'}<h3>Erbjudanden</h3>${open.map(card).join('') || '<p class="mute">Inga just nu. Nya kommer de flesta månader.</p>'}`;
+  },
   fleet() { return `<h2>Mina fordon</h2><p class="mute">${fleet().length} fordon. Vinst i år visas till höger.</p>${fleet().map(vehBtn).join('') || '<p>Du har inga fordon ännu. Bygg två hållplatser och en depå med väg emellan och köp sedan ett fordon.</p>'}<div class="btns"><button class="pri" data-a="buy">Köp fordon</button></div>`; },
   money() {
-    const L = S.ledger.slice(-3).reverse(), C = [['frakt', 'Leveranser'], ['inkop', 'Godsinköp'], ['drift', 'Fordonsdrift'], ['service', 'Service'], ['underhall', 'Underhåll'], ['ranta', 'Ränta'], ['bygge', 'Byggen'], ['fordon', 'Fordonsköp']];
+    const back = Math.min(panel.back || 0, Math.max(0, S.ledger.length - 3)), L = S.ledger.slice(Math.max(0, S.ledger.length - 3 - back), S.ledger.length - back).reverse(), C = [['frakt', 'Leveranser'], ['bonus', 'Kontrakt'], ['inkop', 'Godsinköp'], ['drift', 'Fordonsdrift'], ['service', 'Service'], ['underhall', 'Underhåll'], ['ranta', 'Ränta'], ['bygge', 'Byggen'], ['fordon', 'Fordonsköp']];
     return `<h2>Ekonomi</h2><p class="mute">${esc(S.firm.name)}${S.firm.player ? `, ägs av ${esc(S.firm.player)}` : ''}. Svårighetsnivå: ${levelOf(S).name}.</p><table><tr><th>kr</th>${L.map(l => `<th>${l.year}</th>`).join('')}</tr>${C.map(([k, n]) => `<tr><td>${n}</td>${L.map(l => `<td>${num(l[k] || 0)}</td>`).join('')}</tr>`).join('')}<tr class="sum"><td>Resultat</td>${L.map(l => { const s = C.reduce((a, [k]) => a + (l[k] || 0), 0); return `<td class="${s < 0 ? 'neg' : 'pos'}">${num(s)}</td>`; }).join('')}</tr></table>
+    <div class="btns">${S.ledger.length > 3 ? `<button data-a="older" ${back < S.ledger.length - 3 ? '' : 'disabled'}>Äldre år</button><button data-a="newer" ${back ? '' : 'disabled'}>Nyare år</button>` : ''}<button class="pri" data-a="compare">${S.rivals.length ? 'Jämför bolagen' : 'Visa utvecklingen'}</button></div>
     <h3>Lån</h3>${row('Skuld, 5 % ränta per år', kr(S.loan))}<div class="btns"><button data-a="loan">Låna 100 000</button><button data-a="repay" ${S.loan ? '' : 'disabled'}>Amortera 100 000</button></div>
-    ${S.rivals.length ? `<h3>Bolagen</h3>${[{ id: 0, firm: S.firm }, ...S.rivals].map(r => [r, sim.worth(S, r.id)]).sort((a, b) => !!a[0].closed - !!b[0].closed || b[1] - a[1]).map(([r, w], k) => `<button class="veh" ${r.id ? `data-a="rival" data-i="${r.id}"` : 'data-a="fleetList"'}><span>${firmDot(r.firm.color)}${k + 1}. ${esc(r.firm.name)}<small>${r.closed ? 'I konkurs' : `${num(S.vehicles.filter(v => (v.co || 0) === r.id).length)} fordon${r.id ? '' : ', ditt bolag'}`}</small></span>${r.closed ? '' : signed(w)}</button>`).join('')}<p class="mute">Värdet är kassan minus lån, plus vad fordon och egna fabriker går att sälja för.</p>` : ''}
+    ${S.rivals.length ? `<h3>Bolagen</h3>${[{ id: 0, firm: S.firm }, ...S.rivals].map(r => [r, sim.worth(S, r.id)]).sort((a, b) => !!a[0].closed - !!b[0].closed || b[1] - a[1]).map(([r, w], k) => `<button class="veh" ${r.id ? `data-a="rival" data-i="${r.id}"` : 'data-a="fleetList"'}><span>${firmDot(r.firm.color)}${k + 1}. ${esc(r.firm.name)}<small>${r.closed ? 'I konkurs' : `${num(S.vehicles.filter(v => (v.co || 0) === r.id).length)} fordon${r.id ? '' : ', ditt bolag'}`}</small></span>${r.closed ? '' : signed(w)}</button>`).join('')}<p class="mute">Värdet är kassan minus lån, plus vad fordon och egna fabriker går att sälja för och halva byggpriset för vägar, spår, stationer och depåer.</p>` : ''}
     <h3>Levererat totalt</h3>${Object.entries(S.delivered).map(([c, n]) => row(cargo(c), `${num(n)} ${CARGO[c].unit}`)).join('') || '<p class="mute">Inget ännu.</p>'}`;
   },
   rival() {
@@ -352,7 +363,7 @@ const V = {
     <h3>Depåer</h3><p>Fordon köps i en depå, ett slag för vägfordon och ett för tåg. Den måste ha väg eller spår till alla stopp på rutten. En gång om året åker varje fordon dit på service, helst när det är tomt. Det kostar ${svcPct()} % av fordonets pris och tar ${SERVICE.days} dagar. Når fordonet ingen depå kör det på halv fart när servicen är ${SERVICE.grace} dagar sen.</p><p>Depån tar emot passagerare och varor från en hållplats eller station inom räckhåll, och några resande kommer därifrån.</p>
     <h3>Tåg och signaler</h3><p>Järnvägen måste utgå från en station, en depå eller ett eget spår. Börja alltså med stationen. En tunnel byggs där ditt spår når berget.</p><p>Ett tåg reserverar spåret fram till nästa signal eller station. Utan signaler kör därför bara ett tåg i taget mellan två stationer. På stationerna finns plats för alla tåg.</p><p>Perrongens längd avgör hur många vagnar tågen får ha, ${TILE_WAGONS} per ruta. Längden väljs när stationen byggs. Klicka på stationen för att förlänga den.</p><p>Klicka på ett tåg och välj Ändra vagnar för att lägga till eller ta bort vagnar. Bytet görs i depån.</p><p>Verktyget Mötesspår bygger ett spår bredvid och sätter ut signalerna, så att tågen kan mötas och köa.</p>
     <h3>Omlastning</h3><p>Välj Omlasta vid ett stopp när du köper fordon. Godset lagras där tills ett annat fordon hämtar det, även från en station högst tre rutor bort. Betalningen kommer när godset når mottagaren.</p>
-    <h3>Motspelare</h3><p>Upp till tre datorstyrda bolag kan vara med. De väljs när världen skapas och kör lastbilar, bussar och tåg. Alla vägar får användas av alla, men spår, stationer, hållplatser och depåer är bara för ägaren.</p><p>Dina spår kan korsa en motspelares, och tvärtom. Det går bara rakt över ett rakt spår, inte i en växel, en kurva, en plankorsning eller vid en signal eller station. Ett tåg i taget får köra över korsningen.</p><p> Gods och resande går till den som hämtar först, och når flera hållplatser samma hus delar de på invånarna.</p><p>Bolagen och deras värde finns i ekonomirutan, som öppnas med ett klick på kassan. Alla bolag har samma startkapital, priser och kostnader som du. På högre svårighetsnivå bygger motspelarna ut snabbare, och ju fler de är, desto lugnare tar var och en det.</p>
+    <h3>Motspelare</h3><p>Upp till tre datorstyrda bolag kan vara med. De väljs när världen skapas och kör lastbilar, bussar och tåg. Alla vägar får användas av alla, men spår, stationer, hållplatser och depåer är bara för ägaren.</p><p>Dina spår kan korsa en motspelares, och tvärtom. Det går bara rakt över ett rakt spår, inte i en växel, en kurva, en plankorsning eller vid en signal eller station. Ett tåg i taget får köra över korsningen.</p><p> Gods och resande går till den som hämtar först, och når flera hållplatser samma hus delar de på invånarna.</p><p>Bolagen och deras värde finns i ekonomirutan, som öppnas med ett klick på kassan. Alla bolag har samma startkapital, priser och kostnader som du. På högre svårighetsnivå bygger motspelarna ut snabbare och ger sig oftare på det gods och de orter som går bäst för dig. De blir också större med åren. Ju fler de är, desto lugnare tar var och en det.</p><h3>När industrier blir mätta</h3><p>En industri betalar full frakt så länge lagret räcker i högst ${GLUT.full} dagar. Blir lagret större sjunker betalningen, som lägst till ${GLUT.min * 100} % av frakten. Har den slut på plats för det den tillverkar står den still, så hämta även det. Inköpspriset får du alltid tillbaka.</p><h3>Kontrakt</h3><p>Under Kontrakt finns erbjudanden om att leverera en viss mängd mellan två platser inom en viss tid. Hinner du får du en bonus. Omlastning på vägen går bra. Motspelarna tar inga kontrakt.</p>
     <h3>Resenav</h3><p>En järnvägsstation och en hållplats som ligger intill varandra, även hörn mot hörn, blir ett nav. Då delar de på resande, post och gods och tar emot samma varor, så att bussar, lastbilar och tåg når allt inom bådas räckvidd.</p>
     <h3>Räckvidd</h3><p>Hållplatser når ${RADIUS.road[0]} rutor åt varje håll och stationer ${RADIUS.rail[0]}. Klicka på en av dina för att uppgradera den i två steg, till högst ${RADIUS.road[2]} respektive ${RADIUS.rail[2]} rutor. Byggnaderna blir större och underhållet ökar med nivån.</p>
     <h3>Byar</h3><p>Orter utan transporter står nästan still. Leveranser får dem att växa. Då breder de ut sig, och med tiden kommer högre hus i centrum, med fler resenärer, mer post och tätare trafik. De växer helst mot hållplatser, industrier och vägar du byggt.</p><p>Hus i vägen kan rivas med verktyget Riv. Det är dyrt och orten tappar invånarna.</p>
@@ -430,6 +441,7 @@ $('#panel').addEventListener('click', e => {
     clone() { const r = sim.cloneVehicle(S, v); if (tell(r)) toast(`${r.vehicle.name} är köpt.`, true); }, orders() { startBuy(v); }, stop() { v.stopped = !v.stopped; }, follow() { follow = !follow; },
     ptab() { list2.tab = k; }, place() { const o = sim.byId(k === 'town' ? S.towns : S.industries, +i); show({ type: k, id: o.id }); R.center(S, o.y * S.size + o.x); }, upSt() { const s = sim.byId(S.stations, panel.id); if (tell(sim.upgradeStation(S, s))) { toast(`${s.name} når nu ${radiusOf(s)} rutor åt varje håll.`, true); selRadius(); } },
     fab() { fab = k; updateHover(); }, dep() { dep = k; updateHover(); }, newDep() { dep = k; setTool('dep'); }, buyDep() { buy = { kind: sim.byId(S.depots, panel.id).kind }; startBuy(); }, plen() { plat.len = +k; updateHover(); }, pdir() { plat.dir ^= 1; updateHover(); }, extSt() { const s = sim.byId(S.stations, panel.id); if (tell(sim.extendStation(S, s))) { toast(`Perrongen vid ${s.name} rymmer nu ${sim.wagonsAt(s)} vagnar.`, true); selRadius(); } }, sellInd() { if (tell(sim.sellIndustry(S, sim.byId(S.industries, panel.id)))) show(null); },
+    dealOk() { if (tell(accept(S, +i))) toast('Kontraktet är ditt. Tiden räknas från och med nu.', true); }, dealNo() { dropDeal(S, +i); }, older() { panel.back = (panel.back || 0) + 1; }, newer() { panel.back = Math.max(0, (panel.back || 0) - 1); }, compare() { compareDlg(); },
     rival() { show({ type: 'rival', id: +i }); }, moneyList() { show({ type: 'money' }); }, fleetList() { show({ type: 'fleet' }); },
     sell() { sim.sellVehicle(S, v); show(null); }, loan() { tell(sim.borrow(S, 1)); }, repay() { tell(sim.borrow(S, -1)); },
     kind() { buy.kind = k; buy.orders = []; buy.drop = []; buy.userCargo = false; defaults(); updateHover(); }, ins() { buy.at = buy.at === +k || +k >= buy.orders.length ? undefined : +k; }, rm() { buy.orders.splice(+k, 1); if (buy.at !== undefined) { if (buy.at > +k) buy.at--; if (buy.at < 1 || buy.at >= buy.orders.length) buy.at = undefined; } buy.drop = buy.drop.filter(x => buy.orders.includes(x)); },
@@ -504,6 +516,10 @@ function menu() {
   if ($('#mLoad')) $('#mLoad').onclick = () => { try { const W = deserialize(has); if (touched) W.firm = firm; begin(W); } catch { toast('Det sparade spelet gick inte att läsa. Skapa en ny värld.'); } };
   d.oncancel = e => { if (!S) e.preventDefault(); else setSpeed(resume); };
   if (!d.open) d.showModal();
+}
+function compareDlg() {
+  const d = $('#dlg'); hold(); d.className = 'wide'; d.innerHTML = `<div class="cmp"><div class="cmphead"><h2>${S.rivals.length ? 'Jämför bolagen' : 'Bolagets utveckling'}</h2><button id="cmpX">Stäng</button></div><div id="cmpBody"></div></div>`;
+  drawCompare($('#cmpBody'), S, co => sim.figures(S, co)); $('#cmpX').onclick = () => d.close(); d.addEventListener('close', () => { d.className = ''; setSpeed(resume); }, { once: true }); d.showModal(); $('#cmpX').focus();
 }
 function hold() { if (!$('#dlg').open) resume = speed; if (S) setSpeed(0); }
 const when = t => new Date(t).toLocaleString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
